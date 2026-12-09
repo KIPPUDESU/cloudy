@@ -1,6 +1,7 @@
 mod align;
 mod krc;
 mod lrc;
+mod spread;
 mod ttml;
 mod word_lrc;
 mod yrc;
@@ -151,11 +152,38 @@ pub unsafe extern "C" fn cloudy_lyrics_ttml_v1(
     unsafe { parse_document(input, len, out_len, ttml::encode) }
 }
 
+/// Estimates word times for a batch of plain lyric lines. The binary input
+/// and output both start with a little-endian u32 line count. Each input line
+/// is an i64 start and end in nanoseconds, a u32 length, then UTF-8 text.
+/// Each output line is a u32 word count followed by records of i64 start/end,
+/// u32 byte offset in that line and u32 byte length. Bit 31 of the length
+/// requests a trailing ASCII space, normalized from source whitespace.
+///
+/// # Safety
+/// The pointer and ownership requirements are the same as for cloudy_lyrics_yrc_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_spread_v1(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    unsafe { with_input(input, len, out_len, spread::encode) }
+}
+
 unsafe fn parse_document(
     input: *const u8,
     len: usize,
     out_len: *mut usize,
     encode: fn(&str) -> Option<Vec<u8>>,
+) -> *mut u8 {
+    unsafe { with_input(input, len, out_len, |b| encode(str::from_utf8(b).ok()?)) }
+}
+
+unsafe fn with_input(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+    encode: impl FnOnce(&[u8]) -> Option<Vec<u8>> + panic::UnwindSafe,
 ) -> *mut u8 {
     if out_len.is_null() {
         return ptr::null_mut();
@@ -169,11 +197,8 @@ unsafe fn parse_document(
     } else {
         unsafe { slice::from_raw_parts(input, len) }
     };
-    let Ok(text) = str::from_utf8(bytes) else {
-        return ptr::null_mut();
-    };
     // A Rust panic must not unwind across the Go call.
-    match panic::catch_unwind(|| encode(text)) {
+    match panic::catch_unwind(|| encode(bytes)) {
         Ok(Some(bytes)) => {
             let bytes = bytes.into_boxed_slice();
             unsafe { out_len.write(bytes.len()) };

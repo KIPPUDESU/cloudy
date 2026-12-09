@@ -68,7 +68,7 @@ func readTimedLines(source string, data []byte, keepEmpty bool) ([]Line, bool) {
 			if !ok || plain == "" {
 				return nil, false
 			}
-			lines[i] = Line{At: start, End: end, Text: plain, Words: SpreadWords(plain, start, end)}
+			lines[i] = Line{At: start, End: end, Text: plain}
 			r = r[8:]
 			continue
 		}
@@ -100,7 +100,11 @@ func parseYRC(text string) []Line {
 }
 
 func (lib *lyricsLibrary) parseWordLRC(text string) ([]Line, bool) {
-	return lib.parse(text, lib.decodeWordLRC, readTimedResult)
+	lines, ok := lib.parse(text, lib.decodeWordLRC, readTimedResult)
+	if ok {
+		spreadLines(lines)
+	}
+	return lines, ok
 }
 
 func parseWordLRC(text string) []Line {

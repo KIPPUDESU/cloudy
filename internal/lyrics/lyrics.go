@@ -119,8 +119,8 @@ func Build(lrc, translation, yrc string) []Line {
 				end = min(end, lines[i+1].At)
 			}
 			lines[i].End = end
-			lines[i].Words = SpreadWords(lines[i].Text, lines[i].At, end)
 		}
+		spreadLines(lines)
 	}
 	// Translations go to the line nearest their time.
 	trans := parseLRC(translation)
@@ -239,6 +239,21 @@ func nearest(lines []Line, at time.Duration) int {
 func mergeLyrics(lrc, translation string) []Line {
 	return Build(lrc, translation, "")
 }
+
+// spreadLines assigns estimated word times to the ordinary lines of one song.
+func spreadLines(lines []Line) {
+	if nativeSpread(lines) {
+		return
+	}
+	for i := range lines {
+		l := &lines[i]
+		if l.needsWordTimes() {
+			l.Words = SpreadWords(l.Text, l.At, l.End)
+		}
+	}
+}
+
+func (l *Line) needsWordTimes() bool { return !l.Timed && l.Text != "" && len(l.Words) == 0 }
 
 // SpreadWords splits text into words, each Chinese, Japanese or Korean
 // character one of them, and shares the time from start to end among them
