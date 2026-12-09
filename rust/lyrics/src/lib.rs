@@ -1,3 +1,4 @@
+mod krc;
 mod lrc;
 mod word_lrc;
 mod yrc;
@@ -26,9 +27,9 @@ fn write_word(out: &mut Vec<u8>, start: i64, end: i64, text: &str) -> Option<()>
 }
 
 // Each line and each word starts with two i64 times and a u32 count.
-fn encode_yrc(lines: &[yrc::Line<'_>]) -> Option<Vec<u8>> {
+fn encode_timed(lines: &[yrc::Line<'_>], trailer_size: usize) -> Option<Vec<u8>> {
     const HEADER: usize = 8 + 8 + 4;
-    let mut size = 4_usize;
+    let mut size = 4_usize.checked_add(trailer_size)?;
     for line in lines {
         size = size.checked_add(HEADER)?;
         size = size.checked_add(line.words.len().checked_mul(HEADER)?)?;
@@ -80,7 +81,11 @@ pub unsafe extern "C" fn cloudy_lyrics_yrc_v1(
     len: usize,
     out_len: *mut usize,
 ) -> *mut u8 {
-    unsafe { parse_document(input, len, out_len, |text| encode_yrc(&yrc::parse(text))) }
+    unsafe {
+        parse_document(input, len, out_len, |text| {
+            encode_timed(&yrc::parse(text), 0)
+        })
+    }
 }
 
 /// Parses one UTF-8 LRC document. The result starts with a u32 line count,
@@ -112,6 +117,21 @@ pub unsafe extern "C" fn cloudy_lyrics_word_lrc_v1(
     out_len: *mut usize,
 ) -> *mut u8 {
     unsafe { parse_document(input, len, out_len, word_lrc::encode) }
+}
+
+/// Parses UTF-8 KRC text into timed records, including empty lyric lines.
+/// The last eight bytes are two little-endian u32 offsets bounding the final
+/// language tag's payload in the input (both zero when there is no tag).
+///
+/// # Safety
+/// The pointer and ownership requirements are the same as for cloudy_lyrics_yrc_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_krc_v1(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    unsafe { parse_document(input, len, out_len, krc::encode) }
 }
 
 unsafe fn parse_document(

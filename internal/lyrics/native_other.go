@@ -10,3 +10,5 @@ func parseYRC(text string) []Line { return parseYRCGo(text) }
 func parseLRC(text string) []Line { return parseLRCGo(text) }
 
 func parseWordLRC(text string) []Line { return parseWordLRCGo(text) }
+
+func nativeKRC(string) ([]Line, bool) { return nil, false }

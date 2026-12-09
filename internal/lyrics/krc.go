@@ -53,6 +53,13 @@ var (
 // offsets from the line's start. Its translations come base64'd as JSON in
 // a [language:] tag, a line for each line of the lyrics.
 func ParseKRC(text string) []Line {
+	if lines, ok := nativeKRC(text); ok {
+		return lines
+	}
+	return parseKRCGo(text)
+}
+
+func parseKRCGo(text string) []Line {
 	var out []Line
 	var trans []string
 	for _, raw := range strings.Split(text, "\n") {
@@ -83,7 +90,11 @@ func ParseKRC(text string) []Line {
 		l.Text = strings.TrimSpace(b.String())
 		out = append(out, l)
 	}
-	// Translations are by the lines of the file, those empty too.
+	return finishKRC(out, trans)
+}
+
+// Translations are indexed by the original lyric lines, including unsung ones.
+func finishKRC(out []Line, trans []string) []Line {
 	for i := range out {
 		if i < len(trans) {
 			out[i].Translation = strings.TrimSpace(trans[i])

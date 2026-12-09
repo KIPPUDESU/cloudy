@@ -2,7 +2,8 @@ use crate::decimal;
 use regex::Regex;
 use std::{borrow::Cow, sync::LazyLock};
 
-static LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[([0-9]+),([0-9]+)\]").unwrap());
+pub(crate) static LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\[([0-9]+),([0-9]+)\]").unwrap());
 static WORD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\(([0-9]+),([0-9]+),[0-9]+\)([^(]*)").unwrap());
 
@@ -18,7 +19,7 @@ pub(crate) struct Word<'a> {
     pub end: i64,
 }
 
-fn nanos(digits: &str) -> i64 {
+pub(crate) fn nanos(digits: &str) -> i64 {
     decimal(digits).wrapping_mul(1_000_000)
 }
 

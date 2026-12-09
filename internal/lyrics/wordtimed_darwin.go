@@ -31,6 +31,10 @@ func (r *timedResult) header() (time.Duration, time.Duration, int, bool) {
 }
 
 func readTimedResult(source string, data []byte) ([]Line, bool) {
+	return readTimedLines(source, data, false)
+}
+
+func readTimedLines(source string, data []byte, keepEmpty bool) ([]Line, bool) {
 	if len(data) < 4 {
 		return nil, false
 	}
@@ -50,6 +54,11 @@ func readTimedResult(source string, data []byte) ([]Line, bool) {
 			return nil, false
 		}
 		if count == 0 {
+			if keepEmpty {
+				// Empty KRC rows take a translation slot before they are filtered.
+				lines[i] = Line{At: start, End: end, Timed: true}
+				continue
+			}
 			// Enhanced LRC can include ordinary lines. The two offsets
 			// refer to the trimmed text in the caller's original string.
 			if len(r) < 8 {
