@@ -118,9 +118,13 @@ func TestRustStereoOnDemand(t *testing.T) {
 	if fn == 0 {
 		t.Fatal("missing bundled stereo symbol")
 	}
+	const rate = 48000
+	s := openWAVFile(t, wavFile(2, 16, false, false, rate)).(*wavStream)
 	var calls int
 	probe := purego.NewCallback(func(l, r, window *float32, edges *int, low uintptr, levels *stereoLevels) uint32 {
-		calls++
+		if an := s.spec.analyzer(); an != nil && edges == &an.edges[0] {
+			calls++
+		}
 		status, _, _ := purego.SyscallN(fn, uintptr(unsafe.Pointer(l)), uintptr(unsafe.Pointer(r)), uintptr(unsafe.Pointer(window)), uintptr(unsafe.Pointer(edges)), low, uintptr(unsafe.Pointer(levels)))
 		return uint32(status)
 	})
@@ -128,8 +132,6 @@ func TestRustStereoOnDemand(t *testing.T) {
 	t.Cleanup(func() { nativeStereo.Store(fn) })
 	previous := analyzing.Swap(false)
 	t.Cleanup(func() { SetAnalyzing(previous) })
-	const rate = 48000
-	s := openWAVFile(t, wavFile(2, 16, false, false, rate)).(*wavStream)
 	out := audio.NewPlayer(silence{})
 	defer out.Close()
 	p := Player{stream: s, out: out, playing: true, seeking: true}

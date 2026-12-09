@@ -53,9 +53,14 @@ func TestRustChromaDuringPlayback(t *testing.T) {
 	if fn == 0 {
 		t.Fatal("missing chroma function")
 	}
+	const rate = 48000
+	s := openWAVFile(t, wavFile(2, 16, false, false, rate)).(*wavStream)
 	var calls int
 	probe := purego.NewCallback(func(mono, window *float32, classes *int8, scratch *complex128, levels *float64) uint32 {
-		calls++
+		// Other decoders can still run while this process-wide symbol is installed.
+		if an := s.spec.analyzer(); an != nil && classes == &an.keyClass[0] {
+			calls++
+		}
 		status, _, _ := purego.SyscallN(fn, uintptr(unsafe.Pointer(mono)), uintptr(unsafe.Pointer(window)), uintptr(unsafe.Pointer(classes)), uintptr(unsafe.Pointer(scratch)), uintptr(unsafe.Pointer(levels)))
 		return uint32(status)
 	})
@@ -63,8 +68,6 @@ func TestRustChromaDuringPlayback(t *testing.T) {
 	t.Cleanup(func() { nativeChroma.Store(fn) })
 	wasOn := analyzing.Swap(true)
 	t.Cleanup(func() { SetAnalyzing(wasOn) })
-	const rate = 48000
-	s := openWAVFile(t, wavFile(2, 16, false, false, rate)).(*wavStream)
 	out := audio.NewPlayer(silence{})
 	defer out.Close()
 	p := Player{stream: s, out: out, playing: true, seeking: true}
