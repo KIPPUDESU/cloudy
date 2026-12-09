@@ -9,6 +9,8 @@ func parseYRC(text string) []Line { return parseYRCGo(text) }
 
 func parseLRC(text string) []Line { return parseLRCGo(text) }
 
+func parsePlain(text string) []Line { return parsePlainGo(text) }
+
 func parseWordLRC(text string) []Line { return parseWordLRCGo(text) }
 
 func nativeKRC(string) ([]Line, bool) { return nil, false }

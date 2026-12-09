@@ -16,6 +16,7 @@ type lyricsLibrary struct {
 	alignLines    nativeAlign
 	decodeYRC     nativeDecode
 	decodeLRC     nativeDecode
+	decodePlain   nativeDecode
 	decodeKRC     nativeDecode
 	unpackKRC     nativeDecode
 	decodeWordLRC nativeDecode
@@ -53,6 +54,7 @@ func LoadNativeParser(resources string) error {
 		}
 	}
 	registerOptional("cloudy_lyrics_lrc_v1", &lib.decodeLRC)
+	registerOptional("cloudy_lyrics_plain_v1", &lib.decodePlain)
 	registerOptional("cloudy_lyrics_word_lrc_v1", &lib.decodeWordLRC)
 	registerOptional("cloudy_lyrics_krc_v1", &lib.decodeKRC)
 	registerOptional("cloudy_lyrics_unpack_krc_v1", &lib.unpackKRC)

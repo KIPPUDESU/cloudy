@@ -2,6 +2,7 @@ mod align;
 mod krc;
 mod krc_file;
 mod lrc;
+mod plain;
 mod spread;
 mod ttml;
 mod word_lrc;
@@ -106,6 +107,21 @@ pub unsafe extern "C" fn cloudy_lyrics_lrc_v1(
     out_len: *mut usize,
 ) -> *mut u8 {
     unsafe { parse_document(input, len, out_len, encode_lrc) }
+}
+
+/// Reads untimed UTF-8 lyrics. A little-endian u32 count is followed by
+/// pairs of u32 byte offsets into the input (start inclusive, end exclusive).
+/// An empty span separates stanzas. Invalid UTF-8 uses the Go fallback.
+///
+/// # Safety
+/// The pointer and ownership requirements are the same as for cloudy_lyrics_yrc_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_plain_v1(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    unsafe { parse_document(input, len, out_len, plain::encode) }
 }
 
 /// Parses enhanced LRC. Word-timed rows use the YRC record layout. A row

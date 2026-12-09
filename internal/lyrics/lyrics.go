@@ -320,18 +320,29 @@ func IsPlain(lines []Line) bool {
 // timed, when they have its times; else plain lines, one for each line of
 // text.
 func FromText(text string) []Line {
-	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	// All three timed formats need a bracket. Plain files can keep their
+	// original bytes, including CRLF, when we return slices of their lines.
+	if strings.Contains(text, "[") {
+		timed := strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+		switch {
+		case hasYRC(timed):
+			return parseYRC(timed)
+		case lrcTime.MatchString(timed):
+			if lrcWordTime.MatchString(timed) {
+				return parseWordLRC(timed)
+			}
+			return Build(timed, "", "")
+		}
+	}
+	return parsePlain(text)
+}
+
+func parsePlainGo(text string) []Line {
+	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil
 	}
-	switch {
-	case hasYRC(text):
-		return parseYRC(text)
-	case lrcTime.MatchString(text) && lrcWordTime.MatchString(text):
-		return parseWordLRC(text)
-	case lrcTime.MatchString(text):
-		return Build(text, "", "")
-	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	var lines []Line
 	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r", "\n"), "\n") {
 		t := strings.TrimSpace(raw)
@@ -339,9 +350,6 @@ func FromText(text string) []Line {
 			continue
 		}
 		lines = append(lines, Line{At: Untimed, End: Untimed, Text: t})
-	}
-	for len(lines) > 0 && lines[len(lines)-1].Text == "" {
-		lines = lines[:len(lines)-1]
 	}
 	return lines
 }
