@@ -8,46 +8,60 @@ import (
 
 func (lib *lyricsLibrary) parseYRC(text string) ([]Line, bool) {
 	return lib.parse(text, lib.decodeYRC, func(_ string, data []byte) ([]Line, bool) {
-		// One Go-owned copy backs every word after Rust releases the bytes.
-		return readYRCResult(string(data))
+		return readTimedResult("", data)
 	})
 }
 
 // The v1 result starts with a little-endian line count. Line and word
 // headers have the same layout: two nanosecond timestamps and a count.
 // A line counts word records; a word counts the UTF-8 bytes after it.
-const yrcHeaderSize = 20
+const timedHeaderSize = 20
 
-type yrcResult string
+type timedResult string
 
-func (r *yrcResult) header() (time.Duration, time.Duration, int, bool) {
-	if len(*r) < yrcHeaderSize {
+func (r *timedResult) header() (time.Duration, time.Duration, int, bool) {
+	if len(*r) < timedHeaderSize {
 		return 0, 0, 0, false
 	}
-	b := []byte((*r)[:yrcHeaderSize])
-	*r = (*r)[yrcHeaderSize:]
+	b := []byte((*r)[:timedHeaderSize])
+	*r = (*r)[timedHeaderSize:]
 	start := time.Duration(binary.LittleEndian.Uint64(b))
 	end := time.Duration(binary.LittleEndian.Uint64(b[8:]))
 	return start, end, int(binary.LittleEndian.Uint32(b[16:])), true
 }
 
-func readYRCResult(data string) ([]Line, bool) {
+func readTimedResult(source string, data []byte) ([]Line, bool) {
 	if len(data) < 4 {
 		return nil, false
 	}
-	n := int(binary.LittleEndian.Uint32([]byte(data[:4])))
-	r := yrcResult(data[4:])
+	n := int(binary.LittleEndian.Uint32(data))
+	// One Go-owned copy backs the word text after the Rust buffer is freed.
+	r := timedResult(data[4:])
 	if n == 0 {
 		return nil, len(r) == 0
 	}
-	if n > len(r)/yrcHeaderSize {
+	if n > len(r)/timedHeaderSize {
 		return nil, false
 	}
 	lines := make([]Line, n)
 	for i := range lines {
 		start, end, count, ok := r.header()
-		if !ok || count == 0 || count > len(r)/yrcHeaderSize {
+		if !ok || count > len(r)/timedHeaderSize {
 			return nil, false
+		}
+		if count == 0 {
+			// Enhanced LRC can include ordinary lines. The two offsets
+			// refer to the trimmed text in the caller's original string.
+			if len(r) < 8 {
+				return nil, false
+			}
+			plain, ok := lrcTextRange(source, []byte(r[:8]))
+			if !ok || plain == "" {
+				return nil, false
+			}
+			lines[i] = Line{At: start, End: end, Text: plain, Words: SpreadWords(plain, start, end)}
+			r = r[8:]
+			continue
 		}
 		l := Line{At: start, End: end, Timed: true, Words: make([]Word, count)}
 		var text strings.Builder
@@ -74,4 +88,17 @@ func parseYRC(text string) []Line {
 		}
 	}
 	return parseYRCGo(text)
+}
+
+func (lib *lyricsLibrary) parseWordLRC(text string) ([]Line, bool) {
+	return lib.parse(text, lib.decodeWordLRC, readTimedResult)
+}
+
+func parseWordLRC(text string) []Line {
+	if lib := nativeLyrics.Load(); lib != nil {
+		if lines, ok := lib.parseWordLRC(text); ok {
+			return lines
+		}
+	}
+	return parseWordLRCGo(text)
 }

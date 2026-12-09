@@ -1,4 +1,5 @@
 mod lrc;
+mod word_lrc;
 mod yrc;
 
 use std::{panic, ptr, slice, str};
@@ -8,6 +9,20 @@ fn decimal(digits: &str) -> i64 {
     digits.bytes().fold(0_i64, |n, d| {
         n.saturating_mul(10).saturating_add(i64::from(d - b'0'))
     })
+}
+
+// A timed row counts words, and each word counts its UTF-8 text bytes.
+fn write_header(out: &mut Vec<u8>, start: i64, end: i64, count: usize) -> Option<()> {
+    out.extend_from_slice(&start.to_le_bytes());
+    out.extend_from_slice(&end.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(count).ok()?.to_le_bytes());
+    Some(())
+}
+
+fn write_word(out: &mut Vec<u8>, start: i64, end: i64, text: &str) -> Option<()> {
+    write_header(out, start, end, text.len())?;
+    out.extend_from_slice(text.as_bytes());
+    Some(())
 }
 
 // Each line and each word starts with two i64 times and a u32 count.
@@ -25,14 +40,9 @@ fn encode_yrc(lines: &[yrc::Line<'_>]) -> Option<Vec<u8>> {
     out.try_reserve_exact(size).ok()?;
     out.extend_from_slice(&u32::try_from(lines.len()).ok()?.to_le_bytes());
     for line in lines {
-        out.extend_from_slice(&line.at.to_le_bytes());
-        out.extend_from_slice(&line.end.to_le_bytes());
-        out.extend_from_slice(&u32::try_from(line.words.len()).ok()?.to_le_bytes());
+        write_header(&mut out, line.at, line.end, line.words.len())?;
         for word in &line.words {
-            out.extend_from_slice(&word.start.to_le_bytes());
-            out.extend_from_slice(&word.end.to_le_bytes());
-            out.extend_from_slice(&u32::try_from(word.text.len()).ok()?.to_le_bytes());
-            out.extend_from_slice(word.text.as_bytes());
+            write_word(&mut out, word.start, word.end, &word.text)?;
         }
     }
     Some(out)
@@ -87,6 +97,21 @@ pub unsafe extern "C" fn cloudy_lyrics_lrc_v1(
     out_len: *mut usize,
 ) -> *mut u8 {
     unsafe { parse_document(input, len, out_len, encode_lrc) }
+}
+
+/// Parses enhanced LRC. Word-timed rows use the YRC record layout. A row
+/// with a zero word count instead has two u32 offsets for its trimmed text
+/// in the input. All integers are little endian.
+///
+/// # Safety
+/// The pointer and ownership requirements are the same as for cloudy_lyrics_yrc_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_word_lrc_v1(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    unsafe { parse_document(input, len, out_len, word_lrc::encode) }
 }
 
 unsafe fn parse_document(
@@ -169,7 +194,11 @@ mod tests {
     #[test]
     fn ffi_empty_and_invalid() {
         let mut len = 0;
-        for parse in [cloudy_lyrics_yrc_v1, cloudy_lyrics_lrc_v1] {
+        for parse in [
+            cloudy_lyrics_yrc_v1,
+            cloudy_lyrics_lrc_v1,
+            cloudy_lyrics_word_lrc_v1,
+        ] {
             unsafe {
                 let buf = parse(ptr::null(), 0, &mut len);
                 assert!(!buf.is_null());

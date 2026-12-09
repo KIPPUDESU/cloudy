@@ -8,3 +8,5 @@ func LoadNativeParser(string) error { return nil }
 func parseYRC(text string) []Line { return parseYRCGo(text) }
 
 func parseLRC(text string) []Line { return parseLRCGo(text) }
+
+func parseWordLRC(text string) []Line { return parseWordLRCGo(text) }

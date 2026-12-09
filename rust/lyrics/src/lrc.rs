@@ -2,8 +2,11 @@ use crate::decimal;
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
-static STAMP: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[([0-9]+):([0-9]+)(?:[.:]([0-9]+))?\]").unwrap());
+pub(crate) fn clock_pattern(open: &str, close: &str) -> Regex {
+    Regex::new(&format!(r"{open}([0-9]+):([0-9]+)(?:[.:]([0-9]+))?{close}")).unwrap()
+}
+
+pub(crate) static STAMP: LazyLock<Regex> = LazyLock::new(|| clock_pattern(r"\[", r"\]"));
 
 pub(crate) struct Line {
     pub at: i64,
@@ -11,7 +14,7 @@ pub(crate) struct Line {
     pub end: u32,
 }
 
-fn timestamp(stamp: &Captures<'_>) -> i64 {
+pub(crate) fn timestamp(stamp: &Captures<'_>) -> i64 {
     const SECOND: i64 = 1_000_000_000;
     let minutes = decimal(&stamp[1]).wrapping_mul(60 * SECOND);
     let seconds = decimal(&stamp[2]).wrapping_mul(SECOND);

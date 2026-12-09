@@ -115,7 +115,7 @@ func TestYRCResultRejectsTruncatedWord(t *testing.T) {
 	b = binary.LittleEndian.AppendUint32(b, 1) // one word
 	b = append(b, make([]byte, 16)...)
 	b = binary.LittleEndian.AppendUint32(b, 3) // missing the UTF-8 text
-	if _, ok := readYRCResult(string(b)); ok {
+	if _, ok := readTimedResult("", b); ok {
 		t.Fatal("accepted a word whose text was missing")
 	}
 }

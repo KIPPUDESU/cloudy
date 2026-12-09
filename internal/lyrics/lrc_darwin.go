@@ -39,13 +39,22 @@ func readLRCResult(text string, data []byte) ([]Line, bool) {
 	lines := make([]Line, n)
 	for i := range lines {
 		at := time.Duration(binary.LittleEndian.Uint64(data))
-		start := int(binary.LittleEndian.Uint32(data[8:]))
-		end := int(binary.LittleEndian.Uint32(data[12:]))
-		if start > end || end > len(text) {
+		body, ok := lrcTextRange(text, data[8:16])
+		if !ok {
 			return nil, false
 		}
-		lines[i] = Line{At: at, Text: text[start:end]}
+		lines[i] = Line{At: at, Text: body}
 		data = data[recordSize:]
 	}
 	return lines, true
+}
+
+// A span is two little-endian byte offsets into the original UTF-8 document.
+func lrcTextRange(text string, span []byte) (string, bool) {
+	start := int(binary.LittleEndian.Uint32(span))
+	end := int(binary.LittleEndian.Uint32(span[4:]))
+	if start > end || end > len(text) {
+		return "", false
+	}
+	return text[start:end], true
 }

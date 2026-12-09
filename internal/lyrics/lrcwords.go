@@ -29,9 +29,9 @@ func hasYRC(text string) bool {
 	return false
 }
 
-// parseWordLRC reads enhanced LRC: lines whose words carry times of their
+// parseWordLRCGo reads enhanced LRC: lines whose words carry times of their
 // own are word-timed; the others share their time evenly, as LRC's do.
-func parseWordLRC(text string) []Line {
+func parseWordLRCGo(text string) []Line {
 	var out []Line
 	for _, raw := range strings.Split(text, "\n") {
 		times := lrcTime.FindAllStringSubmatchIndex(raw, -1)
