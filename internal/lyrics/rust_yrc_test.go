@@ -11,18 +11,18 @@ import (
 	"testing"
 )
 
-func useTestRustYRC(t testing.TB) *yrcLibrary {
+func useTestRustLyrics(t testing.TB) *lyricsLibrary {
 	t.Helper()
 	resources := os.Getenv("CLOUDY_TEST_LYRICS_RESOURCES")
 	if resources == "" {
 		t.Skip("set CLOUDY_TEST_LYRICS_RESOURCES to the staged or bundled resources")
 	}
-	previous := nativeYRC.Swap(nil)
-	t.Cleanup(func() { nativeYRC.Store(previous) })
-	if err := LoadYRCParser(resources); err != nil {
+	previous := nativeLyrics.Swap(nil)
+	t.Cleanup(func() { nativeLyrics.Store(previous) })
+	if err := LoadNativeParser(resources); err != nil {
 		t.Fatal(err)
 	}
-	lib := nativeYRC.Load()
+	lib := nativeLyrics.Load()
 	if lib == nil {
 		t.Fatal("Rust parser was not installed")
 	}
@@ -31,7 +31,7 @@ func useTestRustYRC(t testing.TB) *yrcLibrary {
 
 // The Rust library preserves the Go parser's text, word times and order, including empty results.
 func TestRustYRC(t *testing.T) {
-	lib := useTestRustYRC(t)
+	lib := useTestRustLyrics(t)
 	const song = `{"t":0,"c":[{"tx":"作词"}]}
 [2000,1200](2100,450,0)君(2550,0,0)　(2550,500,0)と🌙
 [1000,900](1000,100,0) (1100,300,0)A(1400,500,0)B
@@ -45,7 +45,7 @@ func TestRustYRC(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := parseYRCGo(input)
-			got, ok := lib.parse(input)
+			got, ok := lib.parseYRC(input)
 			if !ok || !reflect.DeepEqual(got, want) {
 				t.Errorf("Rust returned (%#v, %v), Go returned %#v", got, ok, want)
 			}
@@ -56,11 +56,11 @@ func TestRustYRC(t *testing.T) {
 	// either production entry point fails even when the lyrics look identical.
 	counted := *lib
 	calls := 0
-	counted.decode = func(data *byte, length uintptr, size *uintptr) *byte {
+	counted.decodeYRC = func(data *byte, length uintptr, size *uintptr) *byte {
 		calls++
-		return lib.decode(data, length, size)
+		return lib.decodeYRC(data, length, size)
 	}
-	nativeYRC.Store(&counted)
+	nativeLyrics.Store(&counted)
 	want := parseYRCGo(song)
 	if got := FromText(song); !reflect.DeepEqual(got, want) {
 		t.Errorf("local YRC: got %#v, want %#v", got, want)
@@ -81,7 +81,7 @@ func TestRustYRC(t *testing.T) {
 
 // Measure one complete song, including the cost of bringing the words back to Go.
 func BenchmarkYRCParsers(b *testing.B) {
-	useTestRustYRC(b)
+	useTestRustLyrics(b)
 	var song strings.Builder
 	for i := range 80 {
 		at := i * 3200

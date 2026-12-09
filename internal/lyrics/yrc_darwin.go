@@ -2,72 +2,15 @@ package lyrics
 
 import (
 	"encoding/binary"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
-	"sync/atomic"
 	"time"
-	"unsafe"
-
-	"github.com/ebitengine/purego"
 )
 
-// One call parses a whole song. Rust owns the returned bytes until free.
-type yrcLibrary struct {
-	decode func(*byte, uintptr, *uintptr) *byte
-	free   func(*byte, uintptr)
-}
-
-var nativeYRC atomic.Pointer[yrcLibrary]
-
-// LoadYRCParser loads the parser from MyGo's resource directory before the
-// player starts. A bundle has flat resources; a worktree has one directory
-// per target. Keep the library loaded for as long as its functions are used.
-func LoadYRCParser(resources string) error {
-	const name = "libcloudy_lyrics.dylib"
-	path := filepath.Join(resources, name)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		path = filepath.Join(resources, "darwin-"+runtime.GOARCH, name)
-	}
-	lib, err := loadYRCLibrary(path)
-	if err == nil {
-		nativeYRC.Store(lib)
-	}
-	return err
-}
-
-func loadYRCLibrary(path string) (*yrcLibrary, error) {
-	h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return nil, err
-	}
-	decode, err := purego.Dlsym(h, "cloudy_lyrics_yrc_v1")
-	if err != nil {
-		purego.Dlclose(h)
-		return nil, err
-	}
-	free, err := purego.Dlsym(h, "cloudy_lyrics_free_v1")
-	if err != nil {
-		purego.Dlclose(h)
-		return nil, err
-	}
-	lib := new(yrcLibrary)
-	purego.RegisterFunc(&lib.decode, decode)
-	purego.RegisterFunc(&lib.free, free)
-	return lib, nil
-}
-
-func (lib *yrcLibrary) parse(text string) ([]Line, bool) {
-	var size uintptr
-	buf := lib.decode(unsafe.StringData(text), uintptr(len(text)), &size)
-	runtime.KeepAlive(text)
-	if buf == nil {
-		return nil, false
-	}
-	defer lib.free(buf, size)
-	// One Go-owned copy backs every word, so the UI keeps no Rust pointers.
-	return readYRCResult(string(unsafe.Slice(buf, size)))
+func (lib *lyricsLibrary) parseYRC(text string) ([]Line, bool) {
+	return lib.parse(text, lib.decodeYRC, func(_ string, data []byte) ([]Line, bool) {
+		// One Go-owned copy backs every word after Rust releases the bytes.
+		return readYRCResult(string(data))
+	})
 }
 
 // The v1 result starts with a little-endian line count. Line and word
@@ -125,8 +68,8 @@ func readYRCResult(data string) ([]Line, bool) {
 }
 
 func parseYRC(text string) []Line {
-	if lib := nativeYRC.Load(); lib != nil {
-		if lines, ok := lib.parse(text); ok {
+	if lib := nativeLyrics.Load(); lib != nil {
+		if lines, ok := lib.parseYRC(text); ok {
 			return lines
 		}
 	}

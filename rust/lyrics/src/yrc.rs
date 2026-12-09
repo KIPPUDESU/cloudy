@@ -1,3 +1,4 @@
+use crate::decimal;
 use regex::Regex;
 use std::{borrow::Cow, sync::LazyLock};
 
@@ -17,13 +18,8 @@ pub(crate) struct Word<'a> {
     pub end: i64,
 }
 
-// Go reads an overflowing positive integer as MaxInt64, then converts
-// milliseconds to a signed time.Duration in nanoseconds.
 fn nanos(digits: &str) -> i64 {
-    let millis = digits.bytes().fold(0_i64, |n, d| {
-        n.saturating_mul(10).saturating_add(i64::from(d - b'0'))
-    });
-    millis.wrapping_mul(1_000_000)
+    decimal(digits).wrapping_mul(1_000_000)
 }
 
 pub(crate) fn parse(text: &str) -> Vec<Line<'_>> {

@@ -1,9 +1,17 @@
+mod lrc;
 mod yrc;
 
 use std::{panic, ptr, slice, str};
 
+// strconv.Atoi, as used for Go's 64-bit timestamps, saturates on overflow.
+fn decimal(digits: &str) -> i64 {
+    digits.bytes().fold(0_i64, |n, d| {
+        n.saturating_mul(10).saturating_add(i64::from(d - b'0'))
+    })
+}
+
 // Each line and each word starts with two i64 times and a u32 count.
-fn encode(lines: &[yrc::Line<'_>]) -> Option<Vec<u8>> {
+fn encode_yrc(lines: &[yrc::Line<'_>]) -> Option<Vec<u8>> {
     const HEADER: usize = 8 + 8 + 4;
     let mut size = 4_usize;
     for line in lines {
@@ -30,6 +38,21 @@ fn encode(lines: &[yrc::Line<'_>]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn encode_lrc(text: &str) -> Option<Vec<u8>> {
+    let lines = lrc::parse(text)?;
+    let count = u32::try_from(lines.len()).ok()?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(lines.len().checked_mul(16)?.checked_add(4)?)
+        .ok()?;
+    out.extend_from_slice(&count.to_le_bytes());
+    for line in lines {
+        out.extend_from_slice(&line.at.to_le_bytes());
+        out.extend_from_slice(&line.start.to_le_bytes());
+        out.extend_from_slice(&line.end.to_le_bytes());
+    }
+    Some(out)
+}
+
 /// Parses one UTF-8 YRC document. The result starts with a u32 line count.
 /// Each line contains i64 start and end times, then a u32 word count. Each
 /// word contains i64 start and end times, then a u32 UTF-8 byte count and
@@ -47,6 +70,31 @@ pub unsafe extern "C" fn cloudy_lyrics_yrc_v1(
     len: usize,
     out_len: *mut usize,
 ) -> *mut u8 {
+    unsafe { parse_document(input, len, out_len, |text| encode_yrc(&yrc::parse(text))) }
+}
+
+/// Parses one UTF-8 LRC document. The result starts with a u32 line count,
+/// followed by records of i64 time in nanoseconds and two u32 byte offsets
+/// bounding the trimmed text in the input (start inclusive, end exclusive).
+/// All integers are little endian. Failure returns null and a length of zero.
+///
+/// # Safety
+/// The pointer and ownership requirements are the same as for cloudy_lyrics_yrc_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_lrc_v1(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    unsafe { parse_document(input, len, out_len, encode_lrc) }
+}
+
+unsafe fn parse_document(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+    encode: fn(&str) -> Option<Vec<u8>>,
+) -> *mut u8 {
     if out_len.is_null() {
         return ptr::null_mut();
     }
@@ -63,7 +111,7 @@ pub unsafe extern "C" fn cloudy_lyrics_yrc_v1(
         return ptr::null_mut();
     };
     // A Rust panic must not unwind across the Go call.
-    match panic::catch_unwind(|| encode(&yrc::parse(text))) {
+    match panic::catch_unwind(|| encode(text)) {
         Ok(Some(bytes)) => {
             let bytes = bytes.into_boxed_slice();
             unsafe { out_len.write(bytes.len()) };
@@ -76,8 +124,8 @@ pub unsafe extern "C" fn cloudy_lyrics_yrc_v1(
 /// Releases the buffer for a parsed document.
 ///
 /// # Safety
-/// ptr and len must be the pair returned by cloudy_lyrics_yrc_v1, passed
-/// exactly once. A null pointer is ignored.
+/// ptr and len must be the pair returned by a v1 parser, passed exactly
+/// once. A null pointer is ignored.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cloudy_lyrics_free_v1(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
@@ -121,15 +169,17 @@ mod tests {
     #[test]
     fn ffi_empty_and_invalid() {
         let mut len = 0;
-        unsafe {
-            let buf = cloudy_lyrics_yrc_v1(ptr::null(), 0, &mut len);
-            assert!(!buf.is_null());
-            assert_eq!(slice::from_raw_parts(buf, len), [0_u8; 4]);
-            cloudy_lyrics_free_v1(buf, len);
-            assert!(cloudy_lyrics_yrc_v1([0xff].as_ptr(), 1, &mut len).is_null());
-            assert_eq!(len, 0);
-            assert!(cloudy_lyrics_yrc_v1(ptr::null(), 1, &mut len).is_null());
-            assert_eq!(len, 0);
+        for parse in [cloudy_lyrics_yrc_v1, cloudy_lyrics_lrc_v1] {
+            unsafe {
+                let buf = parse(ptr::null(), 0, &mut len);
+                assert!(!buf.is_null());
+                assert_eq!(slice::from_raw_parts(buf, len), [0_u8; 4]);
+                cloudy_lyrics_free_v1(buf, len);
+                assert!(parse([0xff].as_ptr(), 1, &mut len).is_null());
+                assert_eq!(len, 0);
+                assert!(parse(ptr::null(), 1, &mut len).is_null());
+                assert_eq!(len, 0);
+            }
         }
     }
 }

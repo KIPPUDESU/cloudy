@@ -202,7 +202,7 @@ curl -fsSL https://github.com/nya-owo/cloudy/releases/latest/download/install.sh
 
 ## 构建
 
-需要 Go 1.27+。macOS 本地开发或打包时，安装 Rust（rustup）后先运行 `scripts/build-lyrics-macos.sh`，按当前 Go 架构编译网易云逐字歌词（YRC）解析库。修改 Rust 源码后重新运行。要同时打包 Apple 芯片和 Intel 版，运行 `scripts/build-lyrics-macos.sh arm64 amd64`。
+需要 Go 1.27+。macOS 本地开发或打包时，安装 Rust（rustup）后先运行 `scripts/build-lyrics-macos.sh`，按当前 Go 架构编译普通 LRC 和网易云逐字歌词（YRC）的解析库。修改 Rust 源码后重新运行。要同时打包 Apple 芯片和 Intel 版，运行 `scripts/build-lyrics-macos.sh arm64 amd64`。
 
 ```bash
 go tool mygo dev     # 开发模式运行

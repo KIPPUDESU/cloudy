@@ -35,9 +35,9 @@ type Word struct {
 
 var lrcTime = regexp.MustCompile(`\[(\d+):(\d+)(?:[.:](\d+))?\]`)
 
-// parseLRC reads lyrics in the LRC format, as NetEase serves them: a line
+// parseLRCGo reads lyrics in the LRC format, as NetEase serves them: a line
 // may carry several times, and credits come as lines of their own.
-func parseLRC(lrc string) []Line {
+func parseLRCGo(lrc string) []Line {
 	var out []Line
 	for _, raw := range strings.Split(lrc, "\n") {
 		times := lrcTime.FindAllStringSubmatchIndex(raw, -1)
@@ -46,18 +46,7 @@ func parseLRC(lrc string) []Line {
 		}
 		text := strings.TrimSpace(raw[times[len(times)-1][1]:])
 		for _, m := range times {
-			min, _ := strconv.Atoi(raw[m[2]:m[3]])
-			sec, _ := strconv.Atoi(raw[m[4]:m[5]])
-			var frac time.Duration
-			if m[6] >= 0 {
-				f := raw[m[6]:m[7]]
-				n, _ := strconv.Atoi(f)
-				frac = time.Duration(n) * time.Second
-				for range len(f) {
-					frac /= 10
-				}
-			}
-			at := time.Duration(min)*time.Minute + time.Duration(sec)*time.Second + frac
+			at := clockAt(raw, m)
 			out = append(out, Line{At: at, Text: text})
 		}
 	}

@@ -526,10 +526,10 @@ func Run() error {
 	if runtime.GOOS == "darwin" {
 		dir, err := mygo.App.Path(mygo.PathResources)
 		if err == nil {
-			err = lyrics.LoadYRCParser(dir)
+			err = lyrics.LoadNativeParser(dir)
 		}
 		if err != nil {
-			log.Printf("lyrics: using Go YRC parser: %v", err)
+			log.Printf("lyrics: using Go lyrics parser: %v", err)
 		}
 	}
 	mygo.App.SetLanguages(appLanguage)
