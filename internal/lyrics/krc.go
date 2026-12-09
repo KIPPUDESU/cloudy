@@ -16,9 +16,18 @@ import (
 // krcKey is what Kugou's KRC lyrics are XORed with, after their "krc1".
 var krcKey = []byte{64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105}
 
+const krcTextLimit = 4 << 20
+
 // DecodeKRC turns a KRC file, as Kugou's lyrics server sends it (base64 of
 // "krc1", then the XORed zlib stream), into its text.
 func DecodeKRC(content string) (string, error) {
+	if text, ok := nativeKRCText(content); ok {
+		return text, nil
+	}
+	return decodeKRCGo(content)
+}
+
+func decodeKRCGo(content string) (string, error) {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(content))
 	if err != nil {
 		return "", err
@@ -35,7 +44,7 @@ func DecodeKRC(content string) (string, error) {
 		return "", err
 	}
 	defer z.Close()
-	b, err := io.ReadAll(io.LimitReader(z, 4<<20))
+	b, err := io.ReadAll(io.LimitReader(z, krcTextLimit))
 	if err != nil {
 		return "", err
 	}

@@ -1,5 +1,6 @@
 mod align;
 mod krc;
+mod krc_file;
 mod lrc;
 mod spread;
 mod ttml;
@@ -168,6 +169,21 @@ pub unsafe extern "C" fn cloudy_lyrics_spread_v1(
     out_len: *mut usize,
 ) -> *mut u8 {
     unsafe { with_input(input, len, out_len, spread::encode) }
+}
+
+/// Unpacks the base64 krc1 container. The caller receives the uncompressed
+/// bytes, which can include a BOM or non-UTF-8 text. An empty file, invalid
+/// stream or output at the Go reader's limit goes through its original decoder.
+///
+/// # Safety
+/// The pointer and ownership requirements are the same as for cloudy_lyrics_yrc_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_unpack_krc_v1(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    unsafe { parse_document(input, len, out_len, krc_file::unpack) }
 }
 
 unsafe fn parse_document(

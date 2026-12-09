@@ -18,3 +18,5 @@ func parseNativeTTML([]byte) ([]Line, bool) { return nil, false }
 func align(to, from []Line) ([]int, int, int) { return alignGo(to, from) }
 
 func nativeSpread([]Line) bool { return false }
+
+func nativeKRCText(string) (string, bool) { return "", false }

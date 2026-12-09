@@ -9,6 +9,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+base64 = "0.22.1"
+miniz_oxide = "0.8.9"
 regex = { version = "1", default-features = false, features = ["std", "perf"] }
 # This version uses the same Unicode 17 Script property as Go.
 unicode-script = "=0.5.8"
