@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log"
 	"runtime"
 	"sync/atomic"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/discord"
+	"netease-music-mygo/internal/lyrics"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
 )
@@ -521,6 +523,15 @@ func Run() error {
 	}
 	// After the lock, and in the data directory where it stays.
 	startCrashLog()
+	if runtime.GOOS == "darwin" {
+		dir, err := mygo.App.Path(mygo.PathResources)
+		if err == nil {
+			err = lyrics.LoadYRCParser(dir)
+		}
+		if err != nil {
+			log.Printf("lyrics: using Go YRC parser: %v", err)
+		}
+	}
 	mygo.App.SetLanguages(appLanguage)
 	// An isolated profile too, where only its own copy would update and
 	// only when asked (UpdateChecks is off below).

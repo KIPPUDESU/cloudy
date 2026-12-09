@@ -70,10 +70,10 @@ var (
 	yrcWord = regexp.MustCompile(`\((\d+),(\d+),\d+\)([^(]*)`)
 )
 
-// parseYRC reads NetEase's word-timed lyrics: a line is
+// parseYRCGo reads NetEase's word-timed lyrics: a line is
 // "[start,length](start,length,0)word(start,length,0)word…", in
 // milliseconds. Credits come as lines of JSON, which it leaves out.
-func parseYRC(yrc string) []Line {
+func parseYRCGo(yrc string) []Line {
 	ms := func(s string) time.Duration {
 		n, _ := strconv.Atoi(s)
 		return time.Duration(n) * time.Millisecond

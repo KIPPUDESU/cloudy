@@ -1,0 +1,12 @@
+[package]
+name = "cloudy-lyrics"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "perf"] }

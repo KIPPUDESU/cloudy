@@ -1,0 +1,135 @@
+mod yrc;
+
+use std::{panic, ptr, slice, str};
+
+// Each line and each word starts with two i64 times and a u32 count.
+fn encode(lines: &[yrc::Line<'_>]) -> Option<Vec<u8>> {
+    const HEADER: usize = 8 + 8 + 4;
+    let mut size = 4_usize;
+    for line in lines {
+        size = size.checked_add(HEADER)?;
+        size = size.checked_add(line.words.len().checked_mul(HEADER)?)?;
+        for word in &line.words {
+            size = size.checked_add(word.text.len())?;
+        }
+    }
+    let mut out = Vec::new();
+    out.try_reserve_exact(size).ok()?;
+    out.extend_from_slice(&u32::try_from(lines.len()).ok()?.to_le_bytes());
+    for line in lines {
+        out.extend_from_slice(&line.at.to_le_bytes());
+        out.extend_from_slice(&line.end.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(line.words.len()).ok()?.to_le_bytes());
+        for word in &line.words {
+            out.extend_from_slice(&word.start.to_le_bytes());
+            out.extend_from_slice(&word.end.to_le_bytes());
+            out.extend_from_slice(&u32::try_from(word.text.len()).ok()?.to_le_bytes());
+            out.extend_from_slice(word.text.as_bytes());
+        }
+    }
+    Some(out)
+}
+
+/// Parses one UTF-8 YRC document. The result starts with a u32 line count.
+/// Each line contains i64 start and end times, then a u32 word count. Each
+/// word contains i64 start and end times, then a u32 UTF-8 byte count and
+/// its text bytes. Times are in nanoseconds; all integers are little endian.
+/// The result's byte length is written to out_len. Failure returns null and
+/// a length of zero.
+///
+/// # Safety
+/// out_len must point to writable usize storage. input must be readable for
+/// len bytes during this call; null is allowed when len is zero. The caller
+/// must release the returned buffer with cloudy_lyrics_free_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_yrc_v1(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if out_len.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe { out_len.write(0) };
+    if len > isize::MAX as usize || (len != 0 && input.is_null()) {
+        return ptr::null_mut();
+    }
+    let bytes = if len == 0 {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(input, len) }
+    };
+    let Ok(text) = str::from_utf8(bytes) else {
+        return ptr::null_mut();
+    };
+    // A Rust panic must not unwind across the Go call.
+    match panic::catch_unwind(|| encode(&yrc::parse(text))) {
+        Ok(Some(bytes)) => {
+            let bytes = bytes.into_boxed_slice();
+            unsafe { out_len.write(bytes.len()) };
+            Box::into_raw(bytes).cast::<u8>()
+        }
+        _ => ptr::null_mut(),
+    }
+}
+
+/// Releases the buffer for a parsed document.
+///
+/// # Safety
+/// ptr and len must be the pair returned by cloudy_lyrics_yrc_v1, passed
+/// exactly once. A null pointer is ignored.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_free_v1(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        let slice = ptr::slice_from_raw_parts_mut(ptr, len);
+        drop(unsafe { Box::from_raw(slice) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A Go caller can read the entire song and release it with its byte length.
+    #[test]
+    fn ffi_song() {
+        let song = "[12,34](13,30,0)雨🎵".as_bytes();
+        let mut len = 0;
+        unsafe {
+            let buf = cloudy_lyrics_yrc_v1(song.as_ptr(), song.len(), &mut len);
+            assert!(!buf.is_null());
+            let bytes = slice::from_raw_parts(buf, len).to_vec();
+            cloudy_lyrics_free_v1(buf, len);
+            assert_eq!(
+                bytes,
+                [
+                    &1_u32.to_le_bytes()[..],
+                    &12_000_000_i64.to_le_bytes(),
+                    &46_000_000_i64.to_le_bytes(),
+                    &1_u32.to_le_bytes(),
+                    &13_000_000_i64.to_le_bytes(),
+                    &43_000_000_i64.to_le_bytes(),
+                    &7_u32.to_le_bytes(),
+                    "雨🎵".as_bytes(),
+                ]
+                .concat()
+            );
+        }
+    }
+
+    // Empty input returns a zero line count; invalid UTF-8 reports failure.
+    #[test]
+    fn ffi_empty_and_invalid() {
+        let mut len = 0;
+        unsafe {
+            let buf = cloudy_lyrics_yrc_v1(ptr::null(), 0, &mut len);
+            assert!(!buf.is_null());
+            assert_eq!(slice::from_raw_parts(buf, len), [0_u8; 4]);
+            cloudy_lyrics_free_v1(buf, len);
+            assert!(cloudy_lyrics_yrc_v1([0xff].as_ptr(), 1, &mut len).is_null());
+            assert_eq!(len, 0);
+            assert!(cloudy_lyrics_yrc_v1(ptr::null(), 1, &mut len).is_null());
+            assert_eq!(len, 0);
+        }
+    }
+}

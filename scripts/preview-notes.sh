@@ -8,7 +8,7 @@
 #   scripts/preview-notes.sh <from> <to>
 set -euo pipefail
 
-git log --format=%s "$1..$2" -- main.go go.mod mygo.json icon resources internal ':!internal/**/*_test.go' \
+git log --format=%s "$1..$2" -- main.go go.mod mygo.json icon resources rust internal ':!internal/**/*_test.go' \
   ':!internal/app/support/supporters.json' ':!internal/app/support/avatars' |
   grep -vE '^[0-9]+\.[0-9]+\.[0-9]+$' |
   sed -E 's/( *\(#[0-9]+\))+$//; s/^/- /' || true

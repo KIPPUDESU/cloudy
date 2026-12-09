@@ -93,8 +93,26 @@ jobs:
       - name: go vet
         run: GOARCH=amd64 go vet ./internal/... ./scripts/...
 
+  lyrics:
+    name: Rust lyrics on macOS
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check and test the Rust parser
+        run: |
+          cargo fmt --manifest-path rust/lyrics/Cargo.toml -- --check
+          cargo test --locked --manifest-path rust/lyrics/Cargo.toml
+      - name: Test the Go interface with the native library
+        run: |
+          scripts/build-lyrics-macos.sh
+          CLOUDY_TEST_LYRICS_RESOURCES="$PWD/resources" go test -count=1 ./internal/lyrics
+
   test:
-    needs: [check, app, platforms]
+    needs: [check, app, platforms, lyrics]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
