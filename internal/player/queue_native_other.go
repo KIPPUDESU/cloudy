@@ -10,3 +10,5 @@ func nativePlaceNext(*Player, []netease.Track) (int, bool) { return 0, false }
 
 func nativeRemoveAt(*Player, int) bool       { return false }
 func nativeReorder(*Player, []int, int) bool { return false }
+
+func nativeFullOrder([]int) (bool, bool) { return false, false }

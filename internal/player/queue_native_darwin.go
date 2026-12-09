@@ -14,9 +14,10 @@ import (
 type nativeQueuePlan func(ids *int64, queued, requested uintptr, order *int, ordered uintptr, at int, current int64, out *int) uint8
 
 type queueLibrary struct {
-	plan   nativeQueuePlan
-	remove func(order *int, ordered, queued uintptr, pos int) uint8
-	move   func(ordered uintptr, rows *int, count uintptr, to int, out *int) uint8
+	validOrder func(order *int, count uintptr) uint8
+	plan       nativeQueuePlan
+	remove     func(order *int, ordered, queued uintptr, pos int) uint8
+	move       func(ordered uintptr, rows *int, count uintptr, to int, out *int) uint8
 }
 
 var nativeQueue atomic.Pointer[queueLibrary]
@@ -35,12 +36,14 @@ func LoadNativeQueue(resources string) error {
 	lib := new(queueLibrary)
 	purego.RegisterFunc(&lib.plan, sym)
 	// Earlier bundles export only the play-next planner.
-	if sym, err := purego.Dlsym(h, "cloudy_queue_remove_v1"); err == nil {
-		purego.RegisterFunc(&lib.remove, sym)
+	registerOptional := func(name string, fn any) {
+		if sym, err := purego.Dlsym(h, name); err == nil {
+			purego.RegisterFunc(fn, sym)
+		}
 	}
-	if sym, err := purego.Dlsym(h, "cloudy_queue_reorder_v1"); err == nil {
-		purego.RegisterFunc(&lib.move, sym)
-	}
+	registerOptional("cloudy_queue_remove_v1", &lib.remove)
+	registerOptional("cloudy_queue_reorder_v1", &lib.move)
+	registerOptional("cloudy_queue_valid_order_v1", &lib.validOrder)
 	nativeQueue.Store(lib)
 	return nil
 }
@@ -165,4 +168,13 @@ func nativeReorder(p *Player, rows []int, to int) bool {
 	}
 	p.order = order
 	return true
+}
+
+func nativeFullOrder(order []int) (valid, handled bool) {
+	lib := nativeQueue.Load()
+	if lib == nil || lib.validOrder == nil {
+		return false, false
+	}
+	result := lib.validOrder(unsafe.SliceData(order), uintptr(len(order)))
+	return result == 1, result <= 1
 }

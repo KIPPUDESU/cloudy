@@ -1,6 +1,7 @@
 package player
 
 import (
+	"slices"
 	"time"
 
 	"netease-music-mygo/internal/netease"
@@ -16,7 +17,10 @@ func (p *Player) Share(tracks []netease.Track, order []int, mode PlayMode, start
 		return
 	}
 	start = min(max(start, 0), len(tracks)-1)
-	if !fullOrder(order, len(tracks)) {
+	at := start
+	if fullOrder(order, len(tracks)) {
+		at = slices.Index(order, start)
+	} else {
 		order = make([]int, len(tracks))
 		for i := range order {
 			order[i] = i
@@ -36,12 +40,6 @@ func (p *Player) Share(tracks []netease.Track, order []int, mode PlayMode, start
 		p.repeat = RepeatOne
 	default:
 		p.repeat = RepeatAll
-	}
-	at := 0
-	for k, i := range p.order {
-		if i == start {
-			at = k
-		}
 	}
 	if keep {
 		p.at = at
@@ -75,19 +73,4 @@ func (p *Player) SetPlaying(play bool) {
 	default:
 		p.TogglePlay()
 	}
-}
-
-// fullOrder reports whether order holds each of 0..n-1 once.
-func fullOrder(order []int, n int) bool {
-	if len(order) != n {
-		return false
-	}
-	seen := make([]bool, n)
-	for _, i := range order {
-		if i < 0 || i >= n || seen[i] {
-			return false
-		}
-		seen[i] = true
-	}
-	return true
 }

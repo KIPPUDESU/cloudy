@@ -1448,15 +1448,8 @@ func (p *Player) Session() (Session, bool) {
 // track to play at once when asked. An invalid session leaves the player alone.
 func (p *Player) Restore(s Session) bool {
 	n := len(s.Queue)
-	if n == 0 || len(s.Order) != n || s.At < 0 || s.At >= n {
+	if s.At < 0 || s.At >= n || !fullOrder(s.Order, n) {
 		return false
-	}
-	seen := make([]bool, n)
-	for _, i := range s.Order {
-		if i < 0 || i >= n || seen[i] {
-			return false
-		}
-		seen[i] = true
 	}
 	p.endRadio()
 	p.queue, p.order = s.Queue, s.Order
