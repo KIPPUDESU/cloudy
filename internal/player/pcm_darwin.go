@@ -14,7 +14,7 @@ type pcmCall [7]uintptr
 
 var nativeAudio atomic.Uintptr
 
-// LoadNativeAudio makes the bundled PCM converter available to WAV and AIFF streams.
+// LoadNativeAudio loads the PCM converter and, when available, the visualizer FFT.
 func LoadNativeAudio(resources string) error {
 	handle, err := native.OpenLibrary(resources, "libcloudy_audio.dylib")
 	if err != nil {
@@ -25,6 +25,9 @@ func LoadNativeAudio(resources string) error {
 		purego.Dlclose(handle)
 		return err
 	}
+	// Older audio libraries provide only the PCM converter.
+	spectrum, _ := purego.Dlsym(handle, "cloudy_audio_spectrum_1024_v1")
+	nativeSpectrum.Store(spectrum)
 	nativeAudio.Store(pcm)
 	return nil
 }

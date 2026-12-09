@@ -1,3 +1,5 @@
+mod spectrum;
+
 use std::slice;
 
 const FLOAT: u32 = 1;

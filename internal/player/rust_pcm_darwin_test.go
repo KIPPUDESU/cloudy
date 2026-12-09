@@ -21,7 +21,11 @@ func useTestRustAudio(t testing.TB) {
 		t.Skip("set CLOUDY_TEST_AUDIO_RESOURCES to the staged or bundled resources")
 	}
 	old := nativeAudio.Swap(0)
-	t.Cleanup(func() { nativeAudio.Store(old) })
+	oldSpectrum := nativeSpectrum.Swap(0)
+	t.Cleanup(func() {
+		nativeSpectrum.Store(oldSpectrum)
+		nativeAudio.Store(old)
+	})
 	if err := LoadNativeAudio(resources); err != nil {
 		t.Fatal(err)
 	}

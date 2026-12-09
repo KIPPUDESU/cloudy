@@ -1447,15 +1447,23 @@ type spectrumSlot struct {
 	bands [Bands]float32
 }
 
-type spectrum struct {
-	mu     sync.RWMutex
-	rate   int
-	slots  [spectrumSlots]spectrumSlot
+// The visualizer reads its window, band boundaries and result through native
+// pointers. Keep their storage separate from the pointers and locks in spectrum.
+type spectrumBlock struct {
 	window [fftSize]float32
-	acc    []float32 // mono samples of the chunk being filled
-	accAt  int64     // its first frame
 	edges  [Bands + 1]int
-	fft    []complex128
+	bands  [Bands]float32
+	call   spectrumCall
+}
+
+type spectrum struct {
+	*spectrumBlock
+	mu    sync.RWMutex
+	rate  int
+	slots [spectrumSlots]spectrumSlot
+	acc   []float32 // mono samples of the chunk being filled
+	accAt int64     // its first frame
+	fft   []complex128
 	// The analysis (analysis.go): each channel's samples of the chunk
 	// being filled, while it is measured, and its ring, made the first
 	// time it is.
@@ -1477,7 +1485,7 @@ type spectrum struct {
 func (s *spectrum) analyzer() *analyzer { return s.an.Load() }
 
 func newSpectrum(rate int, _ int64) *spectrum {
-	s := &spectrum{rate: rate, accAt: -1}
+	s := &spectrum{spectrumBlock: new(spectrumBlock), rate: rate, accAt: -1}
 	for i := range s.slots {
 		s.slots[i].chunk = -1
 	}
@@ -1493,7 +1501,6 @@ func newSpectrum(rate int, _ int64) *spectrum {
 	for i := 1; i < len(s.edges); i++ {
 		s.edges[i] = max(s.edges[i], s.edges[i-1]+1)
 	}
-	s.fft = make([]complex128, fftSize)
 	return s
 }
 
@@ -1550,11 +1557,24 @@ func (s *spectrum) analyze(chunk int64) {
 	if chunk < 0 {
 		return
 	}
+	if !s.measureBandsNative() {
+		s.measureBandsGo()
+	}
+	s.mu.Lock()
+	slot := &s.slots[chunk%spectrumSlots]
+	slot.chunk = chunk
+	slot.bands = s.bands
+	s.mu.Unlock()
+}
+
+func (s *spectrum) measureBandsGo() {
+	if s.fft == nil {
+		s.fft = make([]complex128, fftSize)
+	}
 	for i, v := range s.acc {
 		s.fft[i] = complex(float64(v*s.window[i]), 0)
 	}
 	fft(s.fft)
-	var bands [Bands]float32
 	for b := range Bands {
 		var sum float64
 		for k := s.edges[b]; k < s.edges[b+1]; k++ {
@@ -1564,13 +1584,8 @@ func (s *spectrum) analyze(chunk int64) {
 		// Higher bands carry less energy: tilt them up, as the ear hears.
 		mag *= 1 + float64(b)/6
 		db := 20 * math.Log10(mag+1e-9)
-		bands[b] = float32(math.Max(0, math.Min(1, (db+60)/52)))
+		s.bands[b] = float32(math.Max(0, math.Min(1, (db+60)/52)))
 	}
-	s.mu.Lock()
-	slot := &s.slots[chunk%spectrumSlots]
-	slot.chunk = chunk
-	slot.bands = bands
-	s.mu.Unlock()
 }
 
 // at returns the bands of frame, or false if not measured.
