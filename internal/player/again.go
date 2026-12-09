@@ -31,17 +31,3 @@ func (p *Player) SetAgain(on bool) {
 	}
 	p.sync()
 }
-
-// playAgain starts the song that ended over, once, if asked to.
-func (p *Player) playAgain() bool {
-	if !p.Again() || p.out == nil {
-		return false
-	}
-	p.again = 0
-	p.heardGen = 0
-	p.out.Seek(0)
-	p.out.Play()
-	p.fade.fade(1, fadeIn, nil)
-	p.sync()
-	return true
-}

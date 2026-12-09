@@ -291,46 +291,6 @@ func (p *Player) announce(t *netease.Track, artwork []byte) {
 	})
 }
 
-func (p *Player) ended() {
-	p.tellListened(true)
-	if p.StopAfterSong {
-		p.StopAfterSong = false
-		if p.SongStopped != nil {
-			p.SongStopped()
-		}
-		// The next song waits, paused, for play to start it.
-		if at := p.nextPosition(); at >= 0 && p.repeat != RepeatOne {
-			p.loadSkipping(at, 0, false, 0, 1)
-			return
-		}
-		p.playing = false
-		p.sync()
-		return
-	}
-	if p.playAgain() {
-		return
-	}
-	if p.repeat == RepeatOne {
-		// Each time round is a listen of its own, told as it ends.
-		p.heardGen = 0
-		p.out.Seek(0)
-		p.out.Play()
-		p.fade.fade(1, fadeIn, nil)
-		p.sync()
-		return
-	}
-	if p.at+1 >= len(p.order) && p.feed != nil {
-		p.awaitFeed()
-		return
-	}
-	if p.at+1 >= len(p.order) && p.repeat == RepeatOff {
-		p.playing = false
-		p.sync()
-		return
-	}
-	p.Next()
-}
-
 // PlayQueue replaces the queue with tracks and plays the one at start.
 func (p *Player) PlayQueue(tracks []netease.Track, start int) {
 	p.PlayQueueAt(tracks, start, 0)
@@ -657,33 +617,6 @@ func (p *Player) NextIndex() int {
 		return p.order[at]
 	}
 	return -1
-}
-
-func (p *Player) Next() {
-	if len(p.order) == 0 {
-		return
-	}
-	at := p.nextPosition()
-	if at < 0 {
-		p.stop()
-		p.awaitFeed()
-		return
-	}
-	p.load(at)
-}
-
-// Prev plays the track before this one, however far this one has played:
-// once a few seconds in, going back to its start only kept the listener
-// pressing twice.
-func (p *Player) Prev() {
-	if len(p.order) == 0 {
-		return
-	}
-	at := p.at - 1
-	if at < 0 {
-		at = len(p.order) - 1
-	}
-	p.loadSkipping(at, 0, true, 0, -1)
 }
 
 // Jump plays the queue's track i.

@@ -13,4 +13,5 @@ func nativeReorder(*Player, []int, int) bool { return false }
 
 func nativeFullOrder([]int) (bool, bool) { return false, false }
 
-func nativeShuffle([]int, int) bool { return false }
+func nativeShuffle([]int, int) bool                               { return false }
+func nativeNavigation(*Player, navigationEvent, bool) (int, bool) { return 0, false }

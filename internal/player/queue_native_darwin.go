@@ -15,6 +15,7 @@ type nativeQueuePlan func(ids *int64, queued, requested uintptr, order *int, ord
 
 type queueLibrary struct {
 	shuffle    func(order *int, count uintptr, first int, seed uint64) uint8
+	navigate   func(event uint8, at, count, repeat int, feed, again bool) int
 	validOrder func(order *int, count uintptr) uint8
 	plan       nativeQueuePlan
 	remove     func(order *int, ordered, queued uintptr, pos int) uint8
@@ -46,6 +47,7 @@ func LoadNativeQueue(resources string) error {
 	registerOptional("cloudy_queue_reorder_v1", &lib.move)
 	registerOptional("cloudy_queue_valid_order_v1", &lib.validOrder)
 	registerOptional("cloudy_queue_shuffle_v1", &lib.shuffle)
+	registerOptional("cloudy_queue_navigate_v1", &lib.navigate)
 	nativeQueue.Store(lib)
 	return nil
 }
@@ -179,4 +181,18 @@ func nativeFullOrder(order []int) (valid, handled bool) {
 	}
 	result := lib.validOrder(unsafe.SliceData(order), uintptr(len(order)))
 	return result == 1, result <= 1
+}
+
+func nativeNavigation(p *Player, event navigationEvent, again bool) (int, bool) {
+	lib := nativeQueue.Load()
+	if lib == nil || lib.navigate == nil {
+		return 0, false
+	}
+	result := lib.navigate(uint8(event), p.at, len(p.order), int(p.repeat), p.feed != nil, again)
+	if result >= 0 {
+		return result, result < len(p.order)
+	}
+	// Waiting can cancel a load, and pausing or replaying affects live
+	// audio. Confirm these no-row actions against the current Go state.
+	return result, result >= navReplay && result == p.navigationGo(event, again)
 }

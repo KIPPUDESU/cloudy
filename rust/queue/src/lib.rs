@@ -1,4 +1,5 @@
 mod edit;
+mod navigation;
 mod order;
 mod shuffle;
 
