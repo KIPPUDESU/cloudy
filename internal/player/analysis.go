@@ -71,8 +71,18 @@ type stereoBlock struct {
 	call   stereoCall
 }
 
+// The chroma transform borrows these fixed-size, pointer-free buffers and
+// the accumulated mono samples for one window.
+type chromaBlock struct {
+	keyWin     [anKeySize]float32
+	keyClass   [anKeySize / 2]int8
+	energy     [12]float64
+	chromaArgs chromaCall
+}
+
 type analyzer struct {
 	*stereoBlock
+	*chromaBlock
 	mu     sync.RWMutex
 	slots  []anSlot
 	fl, fr []complex128
@@ -80,20 +90,17 @@ type analyzer struct {
 	// channel's state.
 	kPre, kRLB [5]float64
 	kState     [2][2][4]float64
-	// The pitch classes: the mono samples gathered for the next measure,
-	// its window and transform, the pitch class of each bin (-1 for none),
-	// and the energy of each class so far, over keyN measures.
-	keyAcc   []float32
-	keyWin   []float32
-	keyFFT   []complex128
-	keyClass []int8
-	chroma   [12]float64
-	keyN     int
-	rate     int
+	// The mono samples gathered for the next measure, its transform, and
+	// the normalized pitch-class totals over keyN measures.
+	keyAcc []float32
+	keyFFT []complex128
+	chroma [12]float64
+	keyN   int
+	rate   int
 }
 
 func newAnalyzer(rate int) *analyzer {
-	an := &analyzer{stereoBlock: new(stereoBlock), slots: make([]anSlot, anSlots)}
+	an := &analyzer{stereoBlock: new(stereoBlock), chromaBlock: new(chromaBlock), slots: make([]anSlot, anSlots)}
 	for i := range an.slots {
 		an.slots[i].chunk = -1
 	}
@@ -108,9 +115,6 @@ func newAnalyzer(rate int) *analyzer {
 	km := newLoudMeter(rate, 2)
 	an.kPre, an.kRLB, an.rate = km.preB, km.rlbB, rate
 	an.keyAcc = make([]float32, 0, anKeySize)
-	an.keyWin = make([]float32, anKeySize)
-	an.keyFFT = make([]complex128, anKeySize)
-	an.keyClass = make([]int8, anKeySize/2)
 	for i := range an.keyWin {
 		an.keyWin[i] = float32(0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(anKeySize-1)))
 	}
@@ -216,32 +220,47 @@ func (an *analyzer) pitch(l, r []float32) {
 	if len(an.keyAcc) < anKeySize {
 		return
 	}
-	for i, v := range an.keyAcc {
-		an.keyFFT[i] = complex(float64(v*an.keyWin[i]), 0)
+	if !an.measureChromaNative() {
+		an.measureChromaGo()
 	}
 	an.keyAcc = an.keyAcc[:0]
-	fft(an.keyFFT)
-	var cls [12]float64
 	var top float64
-	for k, c := range an.keyClass {
-		if c < 0 {
-			continue
-		}
-		m := cmplx.Abs(an.keyFFT[k])
-		cls[c] += m * m
-	}
-	for _, v := range cls {
+	for _, v := range an.energy {
 		top = max(top, v)
 	}
 	if top < 1e-6 {
 		return // silence says nothing of the key
 	}
 	an.mu.Lock()
-	for c, v := range cls {
+	for c, v := range an.energy {
 		an.chroma[c] += math.Sqrt(v / top)
 	}
 	an.keyN++
 	an.mu.Unlock()
+}
+
+// Both implementations reuse this decoder's FFT scratch from the first full window.
+func (an *analyzer) chromaScratch() []complex128 {
+	if an.keyFFT == nil {
+		an.keyFFT = make([]complex128, anKeySize)
+	}
+	return an.keyFFT
+}
+
+func (an *analyzer) measureChromaGo() {
+	bins := an.chromaScratch()
+	for i, v := range an.keyAcc {
+		bins[i] = complex(float64(v*an.keyWin[i]), 0)
+	}
+	fft(bins)
+	an.energy = [12]float64{}
+	for k, c := range an.keyClass[:] {
+		if c < 0 {
+			continue
+		}
+		m := cmplx.Abs(bins[k])
+		an.energy[c] += m * m
+	}
 }
 
 // loudness returns the mean square, K-weighted, of the n chunks up to last,

@@ -23,7 +23,9 @@ func useTestRustAudio(t testing.TB) {
 	old := nativeAudio.Swap(0)
 	oldSpectrum := nativeSpectrum.Swap(0)
 	oldStereo := nativeStereo.Swap(0)
+	oldChroma := nativeChroma.Swap(0)
 	t.Cleanup(func() {
+		nativeChroma.Store(oldChroma)
 		nativeStereo.Store(oldStereo)
 		nativeSpectrum.Store(oldSpectrum)
 		nativeAudio.Store(old)

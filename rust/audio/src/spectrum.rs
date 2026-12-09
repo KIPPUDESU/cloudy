@@ -1,49 +1,8 @@
-use std::{f64::consts::PI, sync::OnceLock};
+use super::fft::{Complex, WindowedFft};
 
 pub(super) const N: usize = 1024;
 const BANDS: usize = 24;
-type Complex = [f64; 2]; // real and imaginary components
-
-// For a radix-2 stage of width 2*h, the h roots start at h-1 in the table.
-// Each stage keeps its roots in butterfly order for contiguous reads.
-fn roots() -> &'static [Complex; N - 1] {
-    static ROOTS: OnceLock<[Complex; N - 1]> = OnceLock::new();
-    ROOTS.get_or_init(|| {
-        let mut table = [[0.0; 2]; N - 1];
-        let mut h = 1;
-        while h < N {
-            let (sin, cos) = (-PI / h as f64).sin_cos();
-            let mut w = [1.0, 0.0];
-            for entry in &mut table[h - 1..2 * h - 1] {
-                *entry = w;
-                w = [w[0] * cos - w[1] * sin, w[0] * sin + w[1] * cos];
-            }
-            h *= 2;
-        }
-        table
-    })
-}
-
-// In-place forward FFT of bit-reversed input, with no scaling.
-fn fft(bins: &mut [Complex; N]) {
-    let roots = roots();
-    let mut h = 1;
-    while h < N {
-        let stage = &roots[h - 1..2 * h - 1];
-        for group in bins.chunks_exact_mut(2 * h) {
-            let (left, right) = group.split_at_mut(h);
-            for ((a, b), &[wr, wi]) in left.iter_mut().zip(right).zip(stage) {
-                let [ar, ai] = *a;
-                let [br, bi] = *b;
-                let re = br * wr - bi * wi;
-                let im = br * wi + bi * wr;
-                *a = [ar + re, ai + im];
-                *b = [ar - re, ai - im];
-            }
-        }
-        h *= 2;
-    }
-}
+static FFT: WindowedFft<N> = WindowedFft::new();
 
 // The visualizer and stereo analysis use the same windowed FFT and mean magnitude per band.
 pub(super) fn band_magnitudes<const B: usize>(
@@ -58,17 +17,10 @@ pub(super) fn band_magnitudes<const B: usize>(
     {
         return None;
     }
-    let mut bins = [[0.0; 2]; N];
-    for i in 0..N {
-        // Window in f32 before promoting, as the player does for this display.
-        let value = channel[i] * window[i];
-        if !value.is_finite() {
-            return None;
-        }
-        let reversed = i.reverse_bits() >> (usize::BITS - N.ilog2());
-        bins[reversed][0] = f64::from(value);
+    let mut bins: [Complex; N] = [[0.0; 2]; N];
+    if !FFT.transform(channel, window, &mut bins) {
+        return None;
     }
-    fft(&mut bins);
 
     let mut means = [0.0; B];
     for (b, range) in edges.windows(2).enumerate() {
@@ -132,6 +84,7 @@ pub unsafe extern "C" fn cloudy_audio_spectrum_1024_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::PI;
 
     // Compare the displayed bands with a direct DFT, including bins above Nyquist at low rates.
     #[test]

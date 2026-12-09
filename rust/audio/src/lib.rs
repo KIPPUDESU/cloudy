@@ -1,4 +1,6 @@
 mod analysis;
+mod chroma;
+mod fft;
 mod spectrum;
 
 use std::slice;
