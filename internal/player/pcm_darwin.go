@@ -29,6 +29,8 @@ func LoadNativeAudio(resources string) error {
 	spectrum, _ := purego.Dlsym(handle, "cloudy_audio_spectrum_1024_v1")
 	stereo, _ := purego.Dlsym(handle, "cloudy_audio_stereo_1024_v1")
 	chroma, _ := purego.Dlsym(handle, "cloudy_audio_chroma_4096_v1")
+	kweight, _ := purego.Dlsym(handle, "cloudy_audio_kweight_v1")
+	nativeKWeight.Store(kweight)
 	nativeChroma.Store(chroma)
 	nativeStereo.Store(stereo)
 	nativeSpectrum.Store(spectrum)

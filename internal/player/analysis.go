@@ -86,10 +86,7 @@ type analyzer struct {
 	mu     sync.RWMutex
 	slots  []anSlot
 	fl, fr []complex128
-	// The K-weighting of the loudness (loudMeter's filters), each
-	// channel's state.
-	kPre, kRLB [5]float64
-	kState     [2][2][4]float64
+	weight *kWeightBlock
 	// The mono samples gathered for the next measure, its transform, and
 	// the normalized pitch-class totals over keyN measures.
 	keyAcc []float32
@@ -100,7 +97,7 @@ type analyzer struct {
 }
 
 func newAnalyzer(rate int) *analyzer {
-	an := &analyzer{stereoBlock: new(stereoBlock), chromaBlock: new(chromaBlock), slots: make([]anSlot, anSlots)}
+	an := &analyzer{stereoBlock: new(stereoBlock), chromaBlock: new(chromaBlock), weight: newKWeight(rate), rate: rate, slots: make([]anSlot, anSlots)}
 	for i := range an.slots {
 		an.slots[i].chunk = -1
 	}
@@ -112,8 +109,6 @@ func newAnalyzer(rate int) *analyzer {
 	for i := 1; i < len(an.edges); i++ {
 		an.edges[i] = max(an.edges[i], an.edges[i-1]+1)
 	}
-	km := newLoudMeter(rate, 2)
-	an.kPre, an.kRLB, an.rate = km.preB, km.rlbB, rate
 	an.keyAcc = make([]float32, 0, anKeySize)
 	for i := range an.keyWin {
 		an.keyWin[i] = float32(0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(anKeySize-1)))
@@ -141,16 +136,7 @@ func (an *analyzer) analyze(chunk int64, l, r []float32, window *[fftSize]float3
 		an.measureStereoGo(l, r, window)
 	}
 	slot := anSlot{chunk: chunk, stereoLevels: an.levels}
-	// The loudness: each channel K-weighted, as the ear weighs it.
-	var kms float64
-	for c, x := range [2][]float32{l[:fftSize], r[:fftSize]} {
-		st := &an.kState[c]
-		for _, v := range x {
-			y := kStage(&an.kRLB, &st[1], kStage(&an.kPre, &st[0], float64(v)))
-			kms += y * y
-		}
-	}
-	slot.kms = float32(kms / fftSize)
+	slot.kms = an.weight.planarMeanSquare(l[:fftSize], r[:fftSize])
 	an.pitch(l[:fftSize], r[:fftSize])
 	an.mu.Lock()
 	an.slots[chunk%anSlots] = slot
