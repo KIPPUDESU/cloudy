@@ -14,3 +14,5 @@ func parseWordLRC(text string) []Line { return parseWordLRCGo(text) }
 func nativeKRC(string) ([]Line, bool) { return nil, false }
 
 func parseNativeTTML([]byte) ([]Line, bool) { return nil, false }
+
+func align(to, from []Line) ([]int, int, int) { return alignGo(to, from) }

@@ -13,6 +13,7 @@ import (
 type nativeDecode func(*byte, uintptr, *uintptr) *byte
 
 type lyricsLibrary struct {
+	alignLines    nativeAlign
 	decodeYRC     nativeDecode
 	decodeLRC     nativeDecode
 	decodeKRC     nativeDecode
@@ -48,19 +49,17 @@ func LoadNativeParser(resources string) error {
 	lib := new(lyricsLibrary)
 	purego.RegisterFunc(&lib.decodeYRC, yrc)
 	purego.RegisterFunc(&lib.free, free)
-	// Older libraries can still parse the formats they export.
-	if lrc, err := purego.Dlsym(h, "cloudy_lyrics_lrc_v1"); err == nil {
-		purego.RegisterFunc(&lib.decodeLRC, lrc)
+	// Older libraries can still provide each operation they export.
+	registerOptional := func(name string, fn any) {
+		if sym, err := purego.Dlsym(h, name); err == nil {
+			purego.RegisterFunc(fn, sym)
+		}
 	}
-	if wordLRC, err := purego.Dlsym(h, "cloudy_lyrics_word_lrc_v1"); err == nil {
-		purego.RegisterFunc(&lib.decodeWordLRC, wordLRC)
-	}
-	if krc, err := purego.Dlsym(h, "cloudy_lyrics_krc_v1"); err == nil {
-		purego.RegisterFunc(&lib.decodeKRC, krc)
-	}
-	if ttml, err := purego.Dlsym(h, "cloudy_lyrics_ttml_v1"); err == nil {
-		purego.RegisterFunc(&lib.decodeTTML, ttml)
-	}
+	registerOptional("cloudy_lyrics_lrc_v1", &lib.decodeLRC)
+	registerOptional("cloudy_lyrics_word_lrc_v1", &lib.decodeWordLRC)
+	registerOptional("cloudy_lyrics_krc_v1", &lib.decodeKRC)
+	registerOptional("cloudy_lyrics_ttml_v1", &lib.decodeTTML)
+	registerOptional("cloudy_lyrics_align_v1", &lib.alignLines)
 	// Readers can hold these function pointers for the life of the app.
 	nativeLyrics.Store(lib)
 	return nil

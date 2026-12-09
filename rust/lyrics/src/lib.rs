@@ -1,3 +1,4 @@
+mod align;
 mod krc;
 mod lrc;
 mod ttml;

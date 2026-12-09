@@ -173,30 +173,31 @@ func KeepTranslations(more, from []Line) []Line {
 	for _, f := range from {
 		has = has || f.Translation != ""
 	}
-	if !has {
-		return KeepRoman(more, from)
-	}
-	for i := range more {
-		more[i].Translation = ""
-	}
-	pair, _, _ := align(more, from)
-	for i, f := range from {
-		if best := pair[i]; f.Translation != "" && best >= 0 && more[best].Translation == "" {
-			more[best].Translation = f.Translation
+	if has {
+		for i := range more {
+			more[i].Translation = ""
 		}
 	}
-	return KeepRoman(more, from)
+	return keepPairedText(more, from, has)
 }
 
 // KeepRoman gives the lines of more the romanizations of from, each to the
 // line paired with it as translations are, where more has none of its own.
 func KeepRoman(more, from []Line) []Line {
+	return keepPairedText(more, from, false)
+}
+
+func keepPairedText(more, from []Line, translations bool) []Line {
 	pair, _, _ := align(more, from)
 	for i, f := range from {
-		if f.Roman == "" {
+		best := pair[i]
+		if best < 0 {
 			continue
 		}
-		if best := pair[i]; best >= 0 && more[best].Roman == "" {
+		if translations && f.Translation != "" && more[best].Translation == "" {
+			more[best].Translation = f.Translation
+		}
+		if f.Roman != "" && more[best].Roman == "" {
 			more[best].Roman = f.Roman
 		}
 	}

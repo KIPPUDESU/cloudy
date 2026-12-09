@@ -37,11 +37,11 @@ func textKey(s string) string {
 // again is further.
 const sameWordsReach = 5 * time.Second
 
-// align pairs each line of from with a line of to, or -1: by their words
+// alignGo pairs each line of from with a line of to, or -1: by their words
 // where they are the same, then by time, moved by the offset between the
 // two. A line of to is paired once at most. matched counts the lines
 // paired by their words, of those of from with any.
-func align(to, from []Line) (pair []int, matched, worded int) {
+func alignGo(to, from []Line) (pair []int, matched, worded int) {
 	pair = make([]int, len(from))
 	for i := range pair {
 		pair[i] = -1
