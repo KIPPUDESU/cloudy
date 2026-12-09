@@ -50,23 +50,31 @@ type Analysis struct {
 // at 44.1 kHz), 4096 resolves them from about 180 Hz.
 const anKeySize = 4096
 
+// stereoLevels matches the C layout returned by cloudy_audio_stereo_1024_v1.
+type stereoLevels struct {
+	l, r                        [AnBands]uint8
+	rmsL, rmsR, peak, corr, low float32
+}
+
 type anSlot struct {
 	chunk int64
-	l, r  [AnBands]uint8
-	rmsL  float32
-	rmsR  float32
-	peak  float32
-	corr  float32
-	low   float32
+	stereoLevels
 	// kms is the K-weighted mean square of the chunk, the channels summed,
 	// as ITU-R BS.1770 weighs them for loudness.
 	kms float32
 }
 
+// Each decoder owns this pointer-free storage for one stereo measurement.
+type stereoBlock struct {
+	edges  [AnBands + 1]int
+	levels stereoLevels
+	call   stereoCall
+}
+
 type analyzer struct {
+	*stereoBlock
 	mu     sync.RWMutex
 	slots  []anSlot
-	edges  [AnBands + 1]int
 	fl, fr []complex128
 	// The K-weighting of the loudness (loudMeter's filters), each
 	// channel's state.
@@ -85,7 +93,7 @@ type analyzer struct {
 }
 
 func newAnalyzer(rate int) *analyzer {
-	an := &analyzer{slots: make([]anSlot, anSlots), fl: make([]complex128, fftSize), fr: make([]complex128, fftSize)}
+	an := &analyzer{stereoBlock: new(stereoBlock), slots: make([]anSlot, anSlots)}
 	for i := range an.slots {
 		an.slots[i].chunk = -1
 	}
@@ -125,6 +133,31 @@ var lowBands = int(math.Ceil(AnBands * math.Log(150.0/30) / math.Log(16000.0/30)
 
 // analyze measures the chunk of samples l and r, windowed by window.
 func (an *analyzer) analyze(chunk int64, l, r []float32, window *[fftSize]float32) {
+	if !an.measureStereoNative(l, r, window) {
+		an.measureStereoGo(l, r, window)
+	}
+	slot := anSlot{chunk: chunk, stereoLevels: an.levels}
+	// The loudness: each channel K-weighted, as the ear weighs it.
+	var kms float64
+	for c, x := range [2][]float32{l[:fftSize], r[:fftSize]} {
+		st := &an.kState[c]
+		for _, v := range x {
+			y := kStage(&an.kRLB, &st[1], kStage(&an.kPre, &st[0], float64(v)))
+			kms += y * y
+		}
+	}
+	slot.kms = float32(kms / fftSize)
+	an.pitch(l[:fftSize], r[:fftSize])
+	an.mu.Lock()
+	an.slots[chunk%anSlots] = slot
+	an.mu.Unlock()
+}
+
+func (an *analyzer) measureStereoGo(l, r []float32, window *[fftSize]float32) {
+	if an.fl == nil {
+		an.fl = make([]complex128, fftSize)
+		an.fr = make([]complex128, fftSize)
+	}
 	var sl, sr, slr float64
 	var peak float32
 	for i := range fftSize {
@@ -138,22 +171,13 @@ func (an *analyzer) analyze(chunk int64, l, r []float32, window *[fftSize]float3
 	}
 	fft(an.fl)
 	fft(an.fr)
-	slot := anSlot{chunk: chunk, peak: peak}
-	// The loudness: each channel K-weighted, as the ear weighs it.
-	var kms float64
-	for c, x := range [2][]float32{l[:fftSize], r[:fftSize]} {
-		st := &an.kState[c]
-		for _, v := range x {
-			y := kStage(&an.kRLB, &st[1], kStage(&an.kPre, &st[0], float64(v)))
-			kms += y * y
-		}
+	levels := stereoLevels{
+		rmsL: float32(math.Sqrt(sl / fftSize)),
+		rmsR: float32(math.Sqrt(sr / fftSize)),
+		peak: peak,
 	}
-	slot.kms = float32(kms / fftSize)
-	an.pitch(l[:fftSize], r[:fftSize])
-	slot.rmsL = float32(math.Sqrt(sl / fftSize))
-	slot.rmsR = float32(math.Sqrt(sr / fftSize))
 	if den := math.Sqrt(sl * sr); den > 1e-9 {
-		slot.corr = float32(slr / den)
+		levels.corr = float32(slr / den)
 	}
 	level := func(x []complex128, b int) float64 {
 		var sum float64
@@ -173,15 +197,13 @@ func (an *analyzer) analyze(chunk int64, l, r []float32, window *[fftSize]float3
 	var low float64
 	for b := range AnBands {
 		vl, vr := level(an.fl, b), level(an.fr, b)
-		slot.l[b], slot.r[b] = uint8(vl*255+0.5), uint8(vr*255+0.5)
+		levels.l[b], levels.r[b] = uint8(vl*255+0.5), uint8(vr*255+0.5)
 		if b < lowBands {
 			low += (vl + vr) / 2
 		}
 	}
-	slot.low = float32(low / float64(lowBands))
-	an.mu.Lock()
-	an.slots[chunk%anSlots] = slot
-	an.mu.Unlock()
+	levels.low = float32(low / float64(lowBands))
+	an.levels = levels
 }
 
 // pitch gathers the chunk l, r for the pitch classes, and measures them

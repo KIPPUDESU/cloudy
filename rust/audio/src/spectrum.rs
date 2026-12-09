@@ -1,6 +1,6 @@
 use std::{f64::consts::PI, sync::OnceLock};
 
-const N: usize = 1024;
+pub(super) const N: usize = 1024;
 const BANDS: usize = 24;
 type Complex = [f64; 2]; // real and imaginary components
 
@@ -45,18 +45,23 @@ fn fft(bins: &mut [Complex; N]) {
     }
 }
 
-fn spectrum(
-    mono: &[f32; N],
+// The visualizer and stereo analysis use the same windowed FFT and mean magnitude per band.
+pub(super) fn band_magnitudes<const B: usize>(
+    channel: &[f32; N],
     window: &[f32; N],
-    edges: &[isize; BANDS + 1],
-) -> Option<[f32; BANDS]> {
-    if edges[0] < 0 || edges[BANDS] > N as isize || edges.windows(2).any(|w| w[0] >= w[1]) {
+    edges: &[isize],
+) -> Option<[f64; B]> {
+    if edges.len() != B + 1
+        || edges[0] < 0
+        || edges[B] > N as isize
+        || edges.windows(2).any(|w| w[0] >= w[1])
+    {
         return None;
     }
     let mut bins = [[0.0; 2]; N];
     for i in 0..N {
         // Window in f32 before promoting, as the player does for this display.
-        let value = mono[i] * window[i];
+        let value = channel[i] * window[i];
         if !value.is_finite() {
             return None;
         }
@@ -65,12 +70,24 @@ fn spectrum(
     }
     fft(&mut bins);
 
-    let mut bands = [0.0; BANDS];
+    let mut means = [0.0; B];
     for (b, range) in edges.windows(2).enumerate() {
         let band = &bins[range[0] as usize..range[1] as usize];
         // The largest finite f32 input times N is well within f64's range for squaring.
         let sum: f64 = band.iter().map(|[re, im]| (re * re + im * im).sqrt()).sum();
-        let mean = sum / band.len() as f64 / (N / 4) as f64;
+        means[b] = sum / band.len() as f64 / (N / 4) as f64;
+    }
+    Some(means)
+}
+
+fn spectrum(
+    mono: &[f32; N],
+    window: &[f32; N],
+    edges: &[isize; BANDS + 1],
+) -> Option<[f32; BANDS]> {
+    let means = band_magnitudes::<BANDS>(mono, window, edges)?;
+    let mut bands = [0.0; BANDS];
+    for (b, mean) in means.into_iter().enumerate() {
         let tilted = mean * (1.0 + b as f64 / 6.0);
         let db = 20.0 * (tilted + 1e-9).log10();
         bands[b] = ((db + 60.0) / 52.0).clamp(0.0, 1.0) as f32;

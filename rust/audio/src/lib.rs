@@ -1,3 +1,4 @@
+mod analysis;
 mod spectrum;
 
 use std::slice;
