@@ -14,4 +14,4 @@ miniz_oxide = "0.8.9"
 regex = { version = "1", default-features = false, features = ["std", "perf"] }
 # This version uses the same Unicode 17 Script property as Go.
 unicode-script = "=0.5.8"
-xml-rs = "0.8.28"
+xmlparser = "0.13.6"

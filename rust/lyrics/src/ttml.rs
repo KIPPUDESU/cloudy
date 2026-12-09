@@ -1,17 +1,37 @@
 use crate::{write_header, write_word};
 use std::borrow::Cow;
-use xml::{
-    attribute::OwnedAttribute,
-    common::XmlVersion,
-    name::OwnedName,
-    reader::{ParserConfig, XmlEvent},
-};
+use xmlparser::{ElementEnd, Reference, StrSpan, Stream, Token, Tokenizer};
 
-fn attribute<'a>(attrs: &'a [OwnedAttribute], name: &str) -> Option<&'a str> {
-    attrs
-        .iter()
-        .find(|a| a.name.local_name == name)
-        .map(|a| a.value.as_str())
+#[derive(Default)]
+struct Attributes<'a> {
+    begin: Option<Cow<'a, str>>,
+    end: Option<Cow<'a, str>>,
+    role: Option<Cow<'a, str>>,
+}
+
+// Text and attributes borrow the input unless a reference changes their bytes.
+// Unknown entities and invalid numeric references use Go's lenient XML reader.
+fn unescape(mut text: &str) -> Option<Cow<'_, str>> {
+    if !text.contains('&') {
+        return Some(Cow::Borrowed(text));
+    }
+    let mut decoded = String::with_capacity(text.len());
+    while let Some(i) = text.find('&') {
+        decoded.push_str(&text[..i]);
+        let mut stream = Stream::from(&text[i..]);
+        let Reference::Char(c) = stream.consume_reference().ok()? else {
+            return None;
+        };
+        // xmlparser substitutes this character for out-of-range code points.
+        // Go preserves the original reference in that case.
+        if c == '\u{fffd}' {
+            return None;
+        }
+        decoded.push(c);
+        text = &text[i + stream.pos()..];
+    }
+    decoded.push_str(text);
+    Some(Cow::Owned(decoded))
 }
 
 // Missing times are ordinary in TTML. Leave unusual Go ParseFloat forms
@@ -64,15 +84,15 @@ struct Line {
 }
 
 impl Line {
-    fn span(&mut self, attrs: &[OwnedAttribute]) -> Option<()> {
-        let role = match attribute(attrs, "role") {
+    fn span(&mut self, attrs: &Attributes) -> Option<()> {
+        let role = match attrs.role.as_deref() {
             Some("x-translation") => Role::Translation,
             Some("x-roman" | "x-bg") => Role::Omitted,
             _ if self.roles.last().is_some_and(|r| *r != Role::Sung) => Role::Omitted,
             _ => Role::Sung,
         };
         if role == Role::Sung {
-            if let (Some(start), Some(end)) = (attribute(attrs, "begin"), attribute(attrs, "end")) {
+            if let (Some(start), Some(end)) = (attrs.begin.as_deref(), attrs.end.as_deref()) {
                 self.words.push(Word {
                     start: clock(start).ok()?,
                     end: clock(end).ok()?,
@@ -121,104 +141,215 @@ impl Line {
     }
 }
 
-fn ascii_name(name: &OwnedName) -> bool {
-    name.local_name.is_ascii() && name.prefix.as_deref().is_none_or(str::is_ascii)
+struct Song {
+    line: Option<Line>,
+    count: u32,
+    out: Vec<u8>,
+    translations: Vec<u8>,
+}
+
+impl Song {
+    fn open(&mut self, name: &str, attrs: &Attributes) -> Option<()> {
+        match name {
+            "p" => {
+                self.line = Some(Line {
+                    start: attrs
+                        .begin
+                        .as_deref()
+                        .map(clock)
+                        .transpose()
+                        .ok()?
+                        .unwrap_or(0),
+                    end: attrs
+                        .end
+                        .as_deref()
+                        .map(clock)
+                        .transpose()
+                        .ok()?
+                        .unwrap_or(0),
+                    ..Line::default()
+                });
+            }
+            "span" => {
+                if let Some(l) = &mut self.line {
+                    l.span(attrs)?;
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
+    fn close(&mut self, name: &str) -> Option<()> {
+        match name {
+            "p" => {
+                if let Some(l) = self.line.take() {
+                    if l.write(&mut self.out, &mut self.translations)? {
+                        self.count = self.count.checked_add(1)?;
+                    }
+                }
+            }
+            "span" => {
+                if let Some(l) = &mut self.line {
+                    l.roles.pop();
+                    l.in_word = false;
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+}
+
+// encoding/xml keeps ":span" as a literal local name. xmlparser splits it
+// into an empty prefix and "span"; leave such names to the original reader.
+fn name<'a>(input: &str, prefix: StrSpan<'a>, local: StrSpan<'a>) -> Option<(&'a str, &'a str)> {
+    if !prefix.is_ascii()
+        || !local.is_ascii()
+        || (prefix.is_empty() && input.as_bytes().get(local.start().checked_sub(1)?) == Some(&b':'))
+    {
+        return None;
+    }
+    Some((prefix.as_str(), local.as_str()))
 }
 
 pub(crate) fn encode(text: &str) -> Option<Vec<u8>> {
-    // encoding/xml does not expand DTDs. Let it handle those itself. Both
-    // decoders must see XML's normalized newlines, including inside CDATA.
-    if text.contains("<!DOCTYPE") {
-        return None;
-    }
+    // Go normalizes raw newlines, even in CDATA, before expanding references.
     let input = if text.contains('\r') {
         Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
         Cow::Borrowed(text)
     };
-    let reader = ParserConfig::new()
-        .ignore_comments(false)
-        .coalesce_characters(false)
-        .create_reader(input.as_bytes());
-    let mut line: Option<Line> = None;
-    let mut count = 0u32;
-    let mut out = vec![0; 8];
-    let mut translations = Vec::new();
-    for event in reader {
-        match event.ok()? {
-            XmlEvent::StartDocument {
+    let mut song = Song {
+        line: None,
+        count: 0,
+        out: vec![0; 8],
+        translations: Vec::new(),
+    };
+    let mut open = Vec::new();
+    let mut pending = None;
+    let mut attrs = Attributes::default();
+    for token in Tokenizer::from(input.as_ref()) {
+        match token.ok()? {
+            Token::Declaration {
                 version, encoding, ..
-            } if version != XmlVersion::Version10 || !encoding.eq_ignore_ascii_case("utf-8") => {
-                return None;
-            }
-            XmlEvent::ProcessingInstruction { name, .. } if !name.is_ascii() => return None,
-            XmlEvent::StartElement {
-                name,
-                attributes,
-                namespace,
             } => {
-                // Go exposes namespace declarations as attributes and uses
-                // an older XML name table. Keep its behaviour for these cases.
-                if !ascii_name(&name)
-                    || attributes.iter().any(|a| !ascii_name(&a.name))
-                    || namespace
-                        .0
-                        .keys()
-                        .any(|p| !p.is_ascii() || matches!(p.as_str(), "role" | "begin" | "end"))
+                if version.as_str() != "1.0"
+                    || encoding.is_some_and(|e| !e.as_str().eq_ignore_ascii_case("utf-8"))
                 {
                     return None;
                 }
-                match name.local_name.as_str() {
-                    "p" => {
-                        line = Some(Line {
-                            start: attribute(&attributes, "begin")
-                                .map(clock)
-                                .transpose()
-                                .ok()?
-                                .unwrap_or(0),
-                            end: attribute(&attributes, "end")
-                                .map(clock)
-                                .transpose()
-                                .ok()?
-                                .unwrap_or(0),
-                            ..Line::default()
-                        })
-                    }
-                    "span" => {
-                        if let Some(l) = &mut line {
-                            l.span(&attributes)?;
-                        }
-                    }
-                    _ => {}
+            }
+            // Leave DTDs and custom entities to encoding/xml.
+            Token::DtdStart { .. }
+            | Token::EmptyDtd { .. }
+            | Token::DtdEnd { .. }
+            | Token::EntityDeclaration { .. } => return None,
+            Token::ProcessingInstruction { target, .. } => {
+                if !target.is_ascii() || target.as_str().eq_ignore_ascii_case("xml") {
+                    return None;
                 }
             }
-            XmlEvent::EndElement { name } => match name.local_name.as_str() {
-                "p" => {
-                    if let Some(l) = line.take() {
-                        if l.write(&mut out, &mut translations)? {
-                            count = count.checked_add(1)?;
-                        }
-                    }
+            Token::ElementStart { prefix, local, .. } => {
+                pending = Some(name(&input, prefix, local)?);
+                attrs = Attributes::default();
+            }
+            Token::Attribute {
+                prefix,
+                local,
+                value,
+                ..
+            } => {
+                let (prefix, local) = name(&input, prefix, local)?;
+                let value = unescape(value.as_str())?;
+                let slot = match local {
+                    "begin" => &mut attrs.begin,
+                    "end" => &mut attrs.end,
+                    "role" => &mut attrs.role,
+                    _ => continue,
+                };
+                if prefix == "xmlns" {
+                    return None;
                 }
-                "span" => {
-                    if let Some(l) = &mut line {
-                        l.roles.pop();
-                        l.in_word = false;
-                    }
+                // The Go decoder looks up the first attribute by local name.
+                slot.get_or_insert(value);
+            }
+            Token::ElementEnd {
+                end: ElementEnd::Close(prefix, local),
+                ..
+            } => {
+                // The tokenizer checks syntax; verify matching names before
+                // accepting the song, including any partially parsed output.
+                if open.pop()? != name(&input, prefix, local)? {
+                    return None;
                 }
-                _ => {}
-            },
-            XmlEvent::Characters(s) | XmlEvent::CData(s) | XmlEvent::Whitespace(s) => {
-                if let Some(l) = &mut line {
-                    l.text(&s);
+                song.close(local.as_str())?;
+            }
+            Token::ElementEnd { end, .. } => {
+                let name = pending.take()?;
+                song.open(name.1, &attrs)?;
+                if end == ElementEnd::Empty {
+                    song.close(name.1)?;
+                } else {
+                    open.push(name);
                 }
             }
-            _ => {}
+            Token::Text { text } => {
+                let text = unescape(text.as_str())?;
+                if let Some(l) = &mut song.line {
+                    l.text(&text);
+                }
+            }
+            Token::Cdata { text, .. } => {
+                if let Some(l) = &mut song.line {
+                    l.text(text.as_str());
+                }
+            }
+            Token::Comment { .. } => {}
         }
     }
-    let offset = u32::try_from(out.len()).ok()?;
-    out[..4].copy_from_slice(&offset.to_le_bytes());
-    out[4..8].copy_from_slice(&count.to_le_bytes());
-    out.extend(translations);
-    Some(out)
+    if !open.is_empty() || pending.is_some() {
+        return None;
+    }
+    let offset = u32::try_from(song.out.len()).ok()?;
+    song.out[..4].copy_from_slice(&offset.to_le_bytes());
+    song.out[4..8].copy_from_slice(&song.count.to_le_bytes());
+    song.out.extend(song.translations);
+    Some(song.out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Malformed suffixes must not publish the already decoded first lyric.
+    #[test]
+    fn reject_incomplete_or_mismatched_markup() {
+        let lyric = "<tt><p><span begin='1' end='2'>歌</span></p>";
+        for tail in [
+            "",
+            "<span",
+            "</other>",
+            "<:span/></tt>",
+            "<a :begin='9'/></tt>",
+        ] {
+            assert!(encode(&format!("{lyric}{tail}")).is_none());
+        }
+    }
+
+    // Go leaves unknown and out-of-range references intact, including in attributes.
+    #[test]
+    fn entities_and_cdata() {
+        assert_eq!(unescape("&amp;&#13;&#x266b;").as_deref(), Some("&\r♫"));
+        for reference in ["&undeclared;", "&#x110000;", "&#0;"] {
+            assert!(encode(&format!("<tt title='{reference}'/>")).is_none());
+        }
+        let result =
+            encode("<p><span begin='1' end='2'>A&amp;B<![CDATA[<词>]]></span></p>").unwrap();
+        assert!(
+            result
+                .windows("A&B<词>".len())
+                .any(|w| w == "A&B<词>".as_bytes())
+        );
+    }
 }
