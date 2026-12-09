@@ -1,5 +1,6 @@
 mod krc;
 mod lrc;
+mod ttml;
 mod word_lrc;
 mod yrc;
 
@@ -132,6 +133,21 @@ pub unsafe extern "C" fn cloudy_lyrics_krc_v1(
     out_len: *mut usize,
 ) -> *mut u8 {
     unsafe { parse_document(input, len, out_len, krc::encode) }
+}
+
+/// Parses UTF-8 TTML. A u32 offset separates a YRC-format timed result
+/// from its translations, one u32 byte length and UTF-8 string per line.
+/// XML outside the supported dialect returns null for the Go parser.
+///
+/// # Safety
+/// The pointer and ownership requirements are the same as for cloudy_lyrics_yrc_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cloudy_lyrics_ttml_v1(
+    input: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    unsafe { parse_document(input, len, out_len, ttml::encode) }
 }
 
 unsafe fn parse_document(

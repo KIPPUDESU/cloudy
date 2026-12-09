@@ -14,6 +14,13 @@ import (
 // x-translation is the line's translation; romanizations and background
 // vocals (x-roman, x-bg) are left out.
 func ParseTTML(data []byte) []Line {
+	if lines, ok := parseNativeTTML(data); ok {
+		return lines
+	}
+	return parseTTMLGo(data)
+}
+
+func parseTTMLGo(data []byte) []Line {
 	d := xml.NewDecoder(strings.NewReader(string(data)))
 	d.Strict = false
 	var (

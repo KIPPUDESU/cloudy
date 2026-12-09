@@ -17,6 +17,7 @@ type lyricsLibrary struct {
 	decodeLRC     nativeDecode
 	decodeKRC     nativeDecode
 	decodeWordLRC nativeDecode
+	decodeTTML    nativeDecode
 	free          func(*byte, uintptr)
 }
 
@@ -56,6 +57,9 @@ func LoadNativeParser(resources string) error {
 	}
 	if krc, err := purego.Dlsym(h, "cloudy_lyrics_krc_v1"); err == nil {
 		purego.RegisterFunc(&lib.decodeKRC, krc)
+	}
+	if ttml, err := purego.Dlsym(h, "cloudy_lyrics_ttml_v1"); err == nil {
+		purego.RegisterFunc(&lib.decodeTTML, ttml)
 	}
 	// Readers can hold these function pointers for the life of the app.
 	nativeLyrics.Store(lib)
