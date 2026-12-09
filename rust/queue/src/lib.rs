@@ -1,3 +1,5 @@
+mod edit;
+
 use std::{collections::HashMap, panic, slice};
 
 const HEADER: usize = 4;

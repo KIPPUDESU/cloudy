@@ -14,7 +14,9 @@ import (
 type nativeQueuePlan func(ids *int64, queued, requested uintptr, order *int, ordered uintptr, at int, current int64, out *int) uint8
 
 type queueLibrary struct {
-	plan nativeQueuePlan
+	plan   nativeQueuePlan
+	remove func(order *int, ordered, queued uintptr, pos int) uint8
+	move   func(ordered uintptr, rows *int, count uintptr, to int, out *int) uint8
 }
 
 var nativeQueue atomic.Pointer[queueLibrary]
@@ -32,6 +34,13 @@ func LoadNativeQueue(resources string) error {
 	}
 	lib := new(queueLibrary)
 	purego.RegisterFunc(&lib.plan, sym)
+	// Earlier bundles export only the play-next planner.
+	if sym, err := purego.Dlsym(h, "cloudy_queue_remove_v1"); err == nil {
+		purego.RegisterFunc(&lib.remove, sym)
+	}
+	if sym, err := purego.Dlsym(h, "cloudy_queue_reorder_v1"); err == nil {
+		purego.RegisterFunc(&lib.move, sym)
+	}
 	nativeQueue.Store(lib)
 	return nil
 }
@@ -118,4 +127,42 @@ func (lib *queueLibrary) placeNext(p *Player, tracks []netease.Track) (int, bool
 	p.order = append(p.order[:0], order...)
 	p.at = at
 	return placed, true
+}
+
+// The Rust removal checks the complete input before changing any index.
+// On success it has compacted the existing array, just like slices.Delete.
+func nativeRemoveAt(p *Player, pos int) bool {
+	lib := nativeQueue.Load()
+	if lib == nil || lib.remove == nil || lib.remove(unsafe.SliceData(p.order),
+		uintptr(len(p.order)), uintptr(len(p.queue)), pos) != 1 {
+		return false
+	}
+	p.order = p.order[:len(p.order)-1]
+	return true
+}
+
+func nativeReorder(p *Player, rows []int, to int) bool {
+	lib := nativeQueue.Load()
+	if lib == nil || lib.move == nil {
+		return false
+	}
+	order := make([]int, len(p.order))
+	if lib.move(uintptr(len(order)), unsafe.SliceData(rows), uintptr(len(rows)), to, unsafe.SliceData(order)) != 1 {
+		return false
+	}
+	// The plan is a permutation of rows, even when two rows happen to
+	// reference the same catalog entry. Validate before publishing it.
+	seen := make([]bool, len(order))
+	for i, from := range order {
+		if from < 0 || from >= len(order) || seen[from] {
+			return false
+		}
+		seen[from] = true
+		order[i] = p.order[from]
+	}
+	if p.at >= 0 && p.at < len(p.order) && p.order[p.at] >= 0 {
+		p.at = slices.Index(order, p.order[p.at])
+	}
+	p.order = order
+	return true
 }

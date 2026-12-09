@@ -125,19 +125,30 @@ func (p *Player) RemoveAt(pos int) bool {
 		return false
 	}
 	k := p.order[pos]
-	p.order = slices.Delete(p.order, pos, pos+1)
-	p.queue = slices.Delete(p.queue, k, k+1)
-	for i, v := range p.order {
-		if v > k {
-			p.order[i] = v - 1
-		}
+	// Removing a row already costs a single linear pass in Go. The
+	// vectorized native edit pays for its call on longer queues.
+	const nativeRemoveMin = 2048
+	if len(p.order) < nativeRemoveMin || !nativeRemoveAt(p, pos) {
+		p.removeAtGo(pos)
 	}
+	p.queue = slices.Delete(p.queue, k, k+1)
 	if pos < p.at {
 		p.at--
 	}
 	p.refill()
 	p.sync()
 	return true
+}
+
+// removeAtGo removes the row and renumbers indices for the catalog deletion.
+func (p *Player) removeAtGo(pos int) {
+	k := p.order[pos]
+	p.order = slices.Delete(p.order, pos, pos+1)
+	for i, v := range p.order {
+		if v > k {
+			p.order[i] = v - 1
+		}
+	}
 }
 
 // Reorder moves the tracks at rows of the play order, in their order, to
@@ -147,6 +158,16 @@ func (p *Player) Reorder(rows []int, to int) {
 	if len(rows) == 0 {
 		return
 	}
+	// Large lists and multi-selection benefit from the native row mask.
+	const nativeReorderMin = 256
+	if (len(p.order) < nativeReorderMin && len(rows) < 16) || !nativeReorder(p, rows, to) {
+		p.reorderGo(rows, to)
+	}
+	p.refill()
+	p.sync()
+}
+
+func (p *Player) reorderGo(rows []int, to int) {
 	moving := map[int]bool{}
 	var moved []int
 	for _, r := range rows {
@@ -176,8 +197,6 @@ func (p *Player) Reorder(rows []int, to int) {
 	if cur >= 0 {
 		p.at = slices.Index(p.order, cur)
 	}
-	p.refill()
-	p.sync()
 }
 
 // ClearUpcoming leaves only the track playing in the queue, and ends a

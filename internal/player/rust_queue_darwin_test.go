@@ -219,3 +219,166 @@ func BenchmarkQueuePlaceNext(b *testing.B) {
 		}
 	}
 }
+
+// Compare the cost of updating a shuffled play order, including each native call.
+func BenchmarkQueueEdit(b *testing.B) {
+	useTestRustQueue(b)
+	for _, n := range []int{32, 128, 256, 512, 1024, 2048, 4096} {
+		random := rand.New(rand.NewPCG(3, 19))
+		order := random.Perm(n)
+		selected := random.Perm(n)
+		p := &Player{queue: make([]netease.Track, n)}
+		for _, native := range []bool{false, true} {
+			name := "Go"
+			if native {
+				name = "Rust"
+			}
+			for _, picked := range []int{1, n / 4} {
+				rows := selected[:picked]
+				b.Run(fmt.Sprintf("Reorder/%d/%d/%s", n, picked, name), func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						p.at = n / 2
+						p.order = order
+						if native {
+							if !nativeReorder(p, rows, n/4) {
+								b.Fatal("planner unavailable")
+							}
+						} else {
+							p.reorderGo(rows, n/4)
+						}
+					}
+				})
+			}
+			b.Run(fmt.Sprintf("Remove/%d/%s", n, name), func(b *testing.B) {
+				scratch := make([]int, n)
+				b.ReportAllocs()
+				for b.Loop() {
+					p.at = n / 2
+					copy(scratch, order)
+					p.order = scratch
+					if native {
+						if !nativeRemoveAt(p, n/4) {
+							b.Fatal("planner unavailable")
+						}
+					} else {
+						p.removeAtGo(n / 4)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Native edits preserve the Go order for duplicate entries and unsorted selections.
+func TestRustQueueRowEdits(t *testing.T) {
+	useTestRustQueue(t)
+	random := rand.New(rand.NewPCG(843, 189))
+	for i := 0; i < 500; i++ {
+		n := random.IntN(96)
+		order := random.Perm(n)
+		catalog := make([]netease.Track, n)
+		for k := range catalog {
+			catalog[k].ID = int64(k / 2)
+		}
+		if n > 1 && i%2 == 0 {
+			order[n-1] = order[0]
+		}
+		at := random.IntN(n+1) - 1
+		rows := make([]int, random.IntN(n+3))
+		for j := range rows {
+			rows[j] = random.IntN(n+6) - 3
+		}
+		to := random.IntN(n+6) - 3
+		got := queuePlanPlayer(catalog, order, at)
+		want := queuePlanPlayer(catalog, order, at)
+		if !nativeReorder(got, rows, to) {
+			t.Fatal("missing reorder planner")
+		}
+		want.reorderGo(rows, to)
+		if !slices.Equal(got.order, want.order) || got.at != want.at {
+			t.Fatalf("move %v of %v to %d at %d: got %v at %d, want %v at %d", rows, order, to, at, got.order, got.at, want.order, want.at)
+		}
+		if n == 0 {
+			continue
+		}
+		pos := random.IntN(n)
+		if !nativeRemoveAt(got, pos) {
+			t.Fatal("missing removal planner")
+		}
+		want.removeAtGo(pos)
+		if !slices.Equal(got.order, want.order) {
+			t.Fatalf("remove %d from %v: got %v, want %v", pos, order, got.order, want.order)
+		}
+	}
+}
+
+// Dragging and removing rows through the public player keeps playback and radio notifications intact.
+func TestRustQueueRowActions(t *testing.T) {
+	lib := useTestRustQueue(t)
+	counted := *lib
+	var moves, removals int
+	counted.move = func(n uintptr, rows *int, count uintptr, to int, out *int) uint8 {
+		moves++
+		return lib.move(n, rows, count, to, out)
+	}
+	counted.remove = func(order *int, n, queued uintptr, pos int) uint8 {
+		removals++
+		return lib.remove(order, n, queued, pos)
+	}
+	if lib.move == nil || lib.remove == nil {
+		t.Fatal("missing Rust edit symbols")
+	}
+	nativeQueue.Store(&counted)
+	const n = 4096
+	ids := make([]int64, n)
+	for i := range ids {
+		ids[i] = int64(i + 1)
+	}
+	p := queued(n-2, ids...)
+	p.feed = func(func([]netease.Track)) {}
+	p.playing = true
+	current := p.track
+	changes := 0
+	p.Changed = func() { changes++ }
+	p.Reorder(nil, 4)
+	p.Reorder([]int{n - 1, 0, 0, -5}, n-2)
+	if !p.feeding || p.at != n-1 || p.queue[p.order[p.at]].ID != current.ID || moves != 1 || changes != 1 {
+		t.Fatalf("after reorder: at=%d calls=%d changes=%d feeding=%v", p.at, moves, changes, p.feeding)
+	}
+	if p.RemoveAt(-1) || p.RemoveAt(p.at) || p.RemoveAt(n) || !p.RemoveAt(0) {
+		t.Fatal("only the valid, nonplaying row should be removed")
+	}
+	if p.at != n-2 || p.queue[p.order[p.at]].ID != current.ID || p.track != current || !p.playing || len(p.queue) != n-1 || removals != 1 || changes != 2 {
+		t.Fatalf("after removal: at=%d calls=%d changes=%d queued=%d playing=%v", p.at, removals, changes, len(p.queue), p.playing)
+	}
+}
+
+// An older library or a rejected native edit leaves the full Go operation available.
+func TestQueueRowEditFallback(t *testing.T) {
+	old := nativeQueue.Swap(nil)
+	t.Cleanup(func() { nativeQueue.Store(old) })
+	const n = 4096
+	ids := make([]int64, n)
+	for i := range ids {
+		ids[i] = int64(i + 1)
+	}
+	rows := []int{42, 12, 42, n + 2}
+	want := queued(n/2, ids...)
+	want.Reorder(rows, n)
+	want.RemoveAt(0)
+	bad := &queueLibrary{
+		// All-zero rows are in range but the plan loses all other songs.
+		move:   func(_ uintptr, _ *int, _ uintptr, _ int, _ *int) uint8 { return 1 },
+		remove: func(_ *int, _, _ uintptr, _ int) uint8 { return 0 },
+	}
+	for _, lib := range []*queueLibrary{{}, bad} {
+		nativeQueue.Store(lib)
+		got := queued(n/2, ids...)
+		got.Reorder(rows, n)
+		got.RemoveAt(0)
+		if !slices.Equal(got.order, want.order) || got.at != want.at || !reflect.DeepEqual(got.queue, want.queue) {
+			t.Fatal("fallback changed the queue differently from Go")
+		}
+	}
+}
