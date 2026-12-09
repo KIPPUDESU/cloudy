@@ -525,11 +525,15 @@ func Run() error {
 	startCrashLog()
 	if runtime.GOOS == "darwin" {
 		dir, err := mygo.App.Path(mygo.PathResources)
-		if err == nil {
-			err = lyrics.LoadNativeParser(dir)
-		}
 		if err != nil {
-			log.Printf("lyrics: using Go lyrics parser: %v", err)
+			log.Printf("Rust libraries: locating resources: %v", err)
+		} else {
+			if err := lyrics.LoadNativeParser(dir); err != nil {
+				log.Printf("lyrics: using Go lyrics parser: %v", err)
+			}
+			if err := player.LoadNativeQueue(dir); err != nil {
+				log.Printf("player: using Go queue planner: %v", err)
+			}
 		}
 	}
 	mygo.App.SetLanguages(appLanguage)

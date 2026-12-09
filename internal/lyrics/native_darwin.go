@@ -1,13 +1,13 @@
 package lyrics
 
 import (
-	"os"
-	"path/filepath"
 	"runtime"
 	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"netease-music-mygo/internal/native"
 )
 
 type nativeDecode func(*byte, uintptr, *uintptr) *byte
@@ -29,12 +29,7 @@ var nativeLyrics atomic.Pointer[lyricsLibrary]
 // LoadNativeParser loads the library before the player starts. MyGo bundles
 // have flat resources; worktrees stage the library in a target directory.
 func LoadNativeParser(resources string) error {
-	const name = "libcloudy_lyrics.dylib"
-	path := filepath.Join(resources, name)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		path = filepath.Join(resources, "darwin-"+runtime.GOARCH, name)
-	}
-	h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_LOCAL)
+	h, err := native.OpenLibrary(resources, "libcloudy_lyrics.dylib")
 	if err != nil {
 		return err
 	}

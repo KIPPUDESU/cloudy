@@ -1,0 +1,121 @@
+package player
+
+import (
+	"math"
+	"slices"
+	"sync/atomic"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"netease-music-mygo/internal/native"
+	"netease-music-mygo/internal/netease"
+)
+
+type nativeQueuePlan func(ids *int64, queued, requested uintptr, order *int, ordered uintptr, at int, current int64, out *int) uint8
+
+type queueLibrary struct {
+	plan nativeQueuePlan
+}
+
+var nativeQueue atomic.Pointer[queueLibrary]
+
+// LoadNativeQueue makes the bundled Rust planner available to queue edits.
+func LoadNativeQueue(resources string) error {
+	h, err := native.OpenLibrary(resources, "libcloudy_queue.dylib")
+	if err != nil {
+		return err
+	}
+	sym, err := purego.Dlsym(h, "cloudy_queue_place_next_v1")
+	if err != nil {
+		purego.Dlclose(h)
+		return err
+	}
+	lib := new(queueLibrary)
+	purego.RegisterFunc(&lib.plan, sym)
+	nativeQueue.Store(lib)
+	return nil
+}
+
+func nativePlaceNext(p *Player, tracks []netease.Track) (int, bool) {
+	if lib := nativeQueue.Load(); lib != nil {
+		return lib.placeNext(p, tracks)
+	}
+	return 0, false
+}
+
+// Only IDs and indices cross the boundary. The planner writes positions in
+// the request for new tracks, followed by the new play order in queue indices.
+func (lib *queueLibrary) placeNext(p *Player, tracks []netease.Track) (int, bool) {
+	const header = 4
+	if lib.plan == nil || len(p.queue) > math.MaxInt-len(tracks) ||
+		len(tracks) > (math.MaxInt-header-len(p.order))/2 {
+		return 0, false
+	}
+	cur := int64(0)
+	if p.track != nil {
+		cur = p.track.ID
+	}
+	ids := make([]int64, len(p.queue)+len(tracks))
+	for i := range p.queue {
+		ids[i] = p.queue[i].ID
+	}
+	for i := range tracks {
+		ids[len(p.queue)+i] = tracks[i].ID
+	}
+	out := make([]int, header+len(p.order)+2*len(tracks))
+	if lib.plan(unsafe.SliceData(ids), uintptr(len(p.queue)), uintptr(len(tracks)),
+		unsafe.SliceData(p.order), uintptr(len(p.order)), p.at, cur, &out[0]) != 1 {
+		return 0, false
+	}
+	placed, at, nAdded, nOrder := out[0], out[1], out[2], out[3]
+	if placed == 0 {
+		if at != p.at || nAdded != 0 || nOrder != 0 {
+			return 0, false
+		}
+		for i := range tracks {
+			if tracks[i].ID != cur {
+				return 0, false
+			}
+		}
+		return 0, true
+	}
+	if placed < 0 || placed > len(tracks) || nAdded < 0 || nAdded > placed ||
+		nOrder < len(p.order)+nAdded || nOrder > len(p.order)+placed ||
+		at < -1 || at > p.at || at >= nOrder-placed || p.at-at > len(p.order)+placed-nOrder {
+		return 0, false
+	}
+	added := out[header : header+nAdded]
+	order := out[header+nAdded : header+nAdded+nOrder]
+	last := -1
+	for _, i := range added {
+		if i <= last || i >= len(tracks) || tracks[i].ID == cur {
+			return 0, false
+		}
+		last = i
+	}
+	// The new catalog entries appear once, in order, in the inserted run.
+	next := len(p.queue)
+	for j, k := range order {
+		if k < 0 || k >= len(p.queue)+nAdded {
+			return 0, false
+		}
+		if k >= len(p.queue) {
+			if j <= at || j > at+placed || k != next {
+				return 0, false
+			}
+			next++
+		}
+	}
+	if next != len(p.queue)+nAdded {
+		return 0, false
+	}
+
+	// Apply only after the whole plan has been checked.
+	p.queue = slices.Grow(p.queue, nAdded)
+	for _, i := range added {
+		p.queue = append(p.queue, tracks[i])
+	}
+	p.order = append(p.order[:0], order...)
+	p.at = at
+	return placed, true
+}

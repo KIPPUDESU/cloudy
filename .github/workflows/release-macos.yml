@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Build the lyrics libraries
+      - name: Build the native libraries
         if: hashFiles('rust/lyrics/Cargo.toml') != ''
         run: scripts/build-lyrics-macos.sh arm64 amd64
       - name: Build macOS apps and signed updates
