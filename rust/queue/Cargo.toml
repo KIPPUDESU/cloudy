@@ -7,3 +7,6 @@ publish = false
 
 [lib]
 crate-type = ["cdylib"]
+
+[dependencies]
+fastrand = { version = "2", default-features = false }

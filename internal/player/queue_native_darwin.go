@@ -14,6 +14,7 @@ import (
 type nativeQueuePlan func(ids *int64, queued, requested uintptr, order *int, ordered uintptr, at int, current int64, out *int) uint8
 
 type queueLibrary struct {
+	shuffle    func(order *int, count uintptr, first int, seed uint64) uint8
 	validOrder func(order *int, count uintptr) uint8
 	plan       nativeQueuePlan
 	remove     func(order *int, ordered, queued uintptr, pos int) uint8
@@ -44,6 +45,7 @@ func LoadNativeQueue(resources string) error {
 	registerOptional("cloudy_queue_remove_v1", &lib.remove)
 	registerOptional("cloudy_queue_reorder_v1", &lib.move)
 	registerOptional("cloudy_queue_valid_order_v1", &lib.validOrder)
+	registerOptional("cloudy_queue_shuffle_v1", &lib.shuffle)
 	nativeQueue.Store(lib)
 	return nil
 }

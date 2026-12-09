@@ -1,5 +1,6 @@
 mod edit;
 mod order;
+mod shuffle;
 
 use std::{collections::HashMap, panic, slice};
 

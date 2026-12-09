@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -509,16 +508,6 @@ func (p *Player) appendTracks(tracks []netease.Track) {
 			in[t.ID] = true
 			p.order = append(p.order, len(p.queue))
 			p.queue = append(p.queue, t)
-		}
-	}
-}
-
-// shuffleOrder shuffles the order, with first first.
-func (p *Player) shuffleOrder(first int) {
-	rand.Shuffle(len(p.order), func(i, j int) { p.order[i], p.order[j] = p.order[j], p.order[i] })
-	for i, v := range p.order {
-		if v == first {
-			p.order[0], p.order[i] = p.order[i], p.order[0]
 		}
 	}
 }
