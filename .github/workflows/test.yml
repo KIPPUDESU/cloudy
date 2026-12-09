@@ -104,7 +104,7 @@ jobs:
           go-version-file: go.mod
       - name: Check and test the Rust modules
         run: |
-          for module in lyrics queue; do
+          for module in lyrics queue audio; do
             cargo fmt --manifest-path "rust/$module/Cargo.toml" -- --check
             cargo test --locked --manifest-path "rust/$module/Cargo.toml"
           done
@@ -112,7 +112,7 @@ jobs:
         run: |
           scripts/build-rust-macos.sh
           CLOUDY_TEST_LYRICS_RESOURCES="$PWD/resources" go test -count=1 ./internal/lyrics
-          CLOUDY_TEST_QUEUE_RESOURCES="$PWD/resources" go test -count=1 ./internal/player
+          CLOUDY_TEST_QUEUE_RESOURCES="$PWD/resources" CLOUDY_TEST_AUDIO_RESOURCES="$PWD/resources" go test -count=1 ./internal/player
 
   test:
     needs: [check, app, platforms, rust]

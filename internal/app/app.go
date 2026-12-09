@@ -534,6 +534,9 @@ func Run() error {
 			if err := player.LoadNativeQueue(dir); err != nil {
 				log.Printf("player: using Go queue planner: %v", err)
 			}
+			if err := player.LoadNativeAudio(dir); err != nil {
+				log.Printf("player: using Go PCM decoder: %v", err)
+			}
 		}
 	}
 	mygo.App.SetLanguages(appLanguage)

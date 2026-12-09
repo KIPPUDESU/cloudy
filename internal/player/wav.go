@@ -21,6 +21,7 @@ type wavStream struct {
 	r         *bufio.Reader
 	pos       int64 // the frame Read returns next
 	raw       []byte
+	pcm       pcmCall
 	spec      *spectrum
 	drop      func()
 	once      sync.Once
@@ -182,21 +183,31 @@ func (s *wavStream) Read(dst []float32) (int, error) {
 		}
 		return 0, err
 	}
+	out := dst[:2*n]
+	raw = raw[:n*s.align]
+	if n < nativePCMMinFrames || !s.decodePCMNative(raw, out) {
+		s.decodePCMGo(raw, out)
+	}
+	s.spec.feed(s.pos, out)
+	s.pos += int64(n)
+	return len(out), nil
+}
+
+// A small block costs less to convert directly than to call across the ABI.
+const nativePCMMinFrames = 64
+
+func (s *wavStream) decodePCMGo(raw []byte, out []float32) {
 	size := s.bits / 8
 	second := 0
 	if s.channels > 1 {
 		second = size
 	}
-	for i := 0; i < n; i++ {
+	for i := 0; i < len(out)/2; i++ {
 		frame := raw[i*s.align:]
 		// More than two channels start with the front left and right.
-		dst[2*i] = s.sample(frame[:size])
-		dst[2*i+1] = s.sample(frame[second : second+size])
+		out[2*i] = s.sample(frame[:size])
+		out[2*i+1] = s.sample(frame[second : second+size])
 	}
-	out := dst[:2*n]
-	s.spec.feed(s.pos, out)
-	s.pos += int64(n)
-	return len(out), nil
 }
 
 // sample is the sound of a sample's bytes, from -1 to 1.
