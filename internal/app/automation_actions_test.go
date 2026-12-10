@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
+
+	"netease-music-mygo/internal/netease"
 )
 
 // The commands the MCP server learns from hello are the ones
@@ -50,5 +53,20 @@ func TestAutomationActionsListed(t *testing.T) {
 	slices.Sort(listed)
 	if !slices.Equal(handled, listed) {
 		t.Fatalf("automationAction handles %v\nautomationActions lists %v", handled, listed)
+	}
+}
+
+// Pausing a selected song with no active device must not start a fresh load.
+func TestAutomationPauseWithoutOutput(t *testing.T) {
+	a := newTestApp()
+	a.pl.Cue([]netease.Track{{ID: -1, Name: "local", LocalPath: "missing.wav"}})
+	a.pl.Hold(17 * time.Second)
+	for range 2 {
+		if err := a.automationAction(automationRequest{Action: "pause"}); err != nil {
+			t.Fatal(err)
+		}
+		if a.pl.Playing() || a.pl.Loading() || a.pl.Position() != 17*time.Second {
+			t.Fatalf("paused song playing=%v loading=%v at %v", a.pl.Playing(), a.pl.Loading(), a.pl.Position())
+		}
 	}
 }

@@ -193,9 +193,7 @@ func New(post func(func())) *Player {
 	mygo.NowPlaying.OnCommand(func(cmd mygo.MediaCommand, pos time.Duration) {
 		switch cmd {
 		case mygo.MediaPlay, mygo.MediaPause:
-			if (cmd == mygo.MediaPlay) != p.playing {
-				p.TogglePlay()
-			}
+			p.SetPlaying(cmd == mygo.MediaPlay)
 		case mygo.MediaNext:
 			p.Next()
 		case mygo.MediaPrevious:

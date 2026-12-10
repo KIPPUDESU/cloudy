@@ -385,9 +385,7 @@ func (a *app) automationAction(req automationRequest) error {
 		if a.pl.Current() == nil {
 			return errors.New("there is no current track")
 		}
-		if a.pl.Playing() != (req.Action == "resume") {
-			a.pl.TogglePlay()
-		}
+		a.pl.SetPlaying(req.Action == "resume")
 	case "next":
 		a.pl.Next()
 	case "previous":
