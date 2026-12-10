@@ -14,7 +14,7 @@ type pcmCall [7]uintptr
 
 var nativeAudio atomic.Uintptr
 
-// LoadNativeAudio loads the PCM converter and any available analysis functions.
+// LoadNativeAudio loads the PCM converter and any available audio processing functions.
 func LoadNativeAudio(resources string) error {
 	handle, err := native.OpenLibrary(resources, "libcloudy_audio.dylib")
 	if err != nil {
@@ -25,11 +25,13 @@ func LoadNativeAudio(resources string) error {
 		purego.Dlclose(handle)
 		return err
 	}
-	// Older audio libraries may provide only a subset of the analysis functions.
+	// Older audio libraries may provide only a subset of the audio processing functions.
 	spectrum, _ := purego.Dlsym(handle, "cloudy_audio_spectrum_1024_v1")
 	stereo, _ := purego.Dlsym(handle, "cloudy_audio_stereo_1024_v1")
 	chroma, _ := purego.Dlsym(handle, "cloudy_audio_chroma_4096_v1")
 	kweight, _ := purego.Dlsym(handle, "cloudy_audio_kweight_v1")
+	stretchMatch, _ := purego.Dlsym(handle, "cloudy_audio_stretch_match_v1")
+	nativeStretchMatch.Store(stretchMatch)
 	nativeKWeight.Store(kweight)
 	nativeChroma.Store(chroma)
 	nativeStereo.Store(stereo)

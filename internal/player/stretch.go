@@ -44,6 +44,8 @@ type stretch struct {
 	glideTo           float64
 	laid              int64
 
+	matchCall stretchMatchCall // arguments reused by the native splice search
+
 	in      []float32 // stereo frames of the decoder from inStart
 	inStart int64
 	eof     bool
@@ -244,6 +246,33 @@ func (s *stretch) at(frame int64, ch int) float32 {
 	return s.in[i]
 }
 
+// matchOffset finds the piece near nominal that best continues from natural.
+func (s *stretch) matchOffset(nominal, natural int64) int64 {
+	if offset, ok := s.matchOffsetNative(nominal, natural); ok {
+		return offset
+	}
+	return s.matchOffsetGo(nominal, natural)
+}
+
+func (s *stretch) matchOffsetGo(nominal, natural int64) int64 {
+	best, bestScore := int64(0), math.Inf(-1)
+	lo := max(-stretchSeek, s.inStart-nominal)
+	for d := lo; d <= stretchSeek; d++ {
+		var dot, energy float64
+		for k := int64(0); k < stretchMatch; k += stretchStep {
+			x := float64(s.at(nominal+d+k, 0) + s.at(nominal+d+k, 1))
+			y := float64(s.at(natural+k, 0) + s.at(natural+k, 1))
+			dot += x * y
+			energy += x * x
+		}
+		score := dot / math.Sqrt(energy+1e-9)
+		if score > bestScore {
+			best, bestScore = d, score
+		}
+	}
+	return best
+}
+
 // piece lays down the next piece, and reports whether there was one.
 func (s *stretch) piece() bool {
 	nominal := int64(math.Round(s.ana))
@@ -266,22 +295,7 @@ func (s *stretch) piece() bool {
 		// the one near nominal that sounds most like it.
 		natural := s.prev + stretchHop
 		s.have(natural + stretchN)
-		best, bestScore := int64(0), math.Inf(-1)
-		lo := max(-stretchSeek, s.inStart-nominal)
-		for d := lo; d <= stretchSeek; d++ {
-			var dot, energy float64
-			for k := int64(0); k < stretchMatch; k += stretchStep {
-				x := float64(s.at(nominal+d+k, 0) + s.at(nominal+d+k, 1))
-				y := float64(s.at(natural+k, 0) + s.at(natural+k, 1))
-				dot += x * y
-				energy += x * x
-			}
-			score := dot / math.Sqrt(energy+1e-9)
-			if score > bestScore {
-				best, bestScore = d, score
-			}
-		}
-		start = nominal + best
+		start += s.matchOffset(nominal, natural)
 	}
 	for i := range int64(stretchN) {
 		w := s.window[i]

@@ -3,6 +3,7 @@ mod chroma;
 mod fft;
 mod kweight;
 mod spectrum;
+mod stretch;
 
 use std::slice;
 

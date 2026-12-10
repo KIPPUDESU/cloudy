@@ -25,7 +25,9 @@ func useTestRustAudio(t testing.TB) {
 	oldStereo := nativeStereo.Swap(0)
 	oldChroma := nativeChroma.Swap(0)
 	oldKWeight := nativeKWeight.Swap(0)
+	oldStretchMatch := nativeStretchMatch.Swap(0)
 	t.Cleanup(func() {
+		nativeStretchMatch.Store(oldStretchMatch)
 		nativeKWeight.Store(oldKWeight)
 		nativeChroma.Store(oldChroma)
 		nativeStereo.Store(oldStereo)
