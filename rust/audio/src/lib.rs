@@ -1,5 +1,6 @@
 mod analysis;
 mod chroma;
+mod edge;
 mod fft;
 mod kweight;
 mod spectrum;

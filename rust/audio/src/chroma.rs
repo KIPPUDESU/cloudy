@@ -1,8 +1,7 @@
-use super::fft::{Complex, WindowedFft};
+use super::fft::{Complex, FFT_4096};
 
 const N: usize = 4096;
 const CLASSES: usize = 12;
-static FFT: WindowedFft<N> = WindowedFft::new();
 
 fn energies(
     mono: &[f32; N],
@@ -10,7 +9,7 @@ fn energies(
     classes: &[i8; N / 2],
     bins: &mut [Complex; N],
 ) -> Option<[f64; CLASSES]> {
-    if !FFT.transform(mono, window, bins) {
+    if !FFT_4096.transform(mono, window, bins) {
         return None;
     }
     let mut levels = [0.0; CLASSES];

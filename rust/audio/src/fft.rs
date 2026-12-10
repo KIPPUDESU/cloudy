@@ -1,6 +1,7 @@
 use std::{f64::consts::PI, sync::OnceLock};
 
 pub(super) type Complex = [f64; 2]; // real and imaginary components
+pub(super) static FFT_4096: WindowedFft<4096> = WindowedFft::new();
 
 // Each FFT size initializes its own roots on first use.
 pub(super) struct WindowedFft<const N: usize> {
@@ -20,14 +21,22 @@ impl<const N: usize> WindowedFft<N> {
         window: &[f32; N],
         bins: &mut [Complex; N],
     ) -> bool {
+        // The visualizer rounds the windowed sample to f32 before the FFT.
+        self.transform_with(|i| f64::from(samples[i] * window[i]), bins)
+    }
+
+    pub(super) fn transform_with(
+        &self,
+        sample: impl Fn(usize) -> f64,
+        bins: &mut [Complex; N],
+    ) -> bool {
         for i in 0..N {
-            // The player rounds the windowed sample to f32 before the FFT.
-            let value = samples[i] * window[i];
+            let value = sample(i);
             if !value.is_finite() {
                 return false;
             }
             let reversed = i.reverse_bits() >> (usize::BITS - N.ilog2());
-            bins[reversed] = [f64::from(value), 0.0];
+            bins[reversed] = [value, 0.0];
         }
         // Forward radix-2 FFT of the bit-reversed input, with no scaling.
         let roots = self.roots.get_or_init(|| {

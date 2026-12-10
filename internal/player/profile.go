@@ -223,6 +223,17 @@ const keySize = 4096
 // barLook is how long after a beat its low end is weighed for the bar line.
 const barLook = 150 * time.Millisecond
 
+// edgeBlock keeps the fixed-size FFT tables and the running edge measurements
+// together so the native call can pin them as one pointer-free allocation.
+type edgeBlock struct {
+	win    [keySize]float64
+	class  [keySize / 2]int8 // the pitch class of each bin, -1 for none
+	band   [keySize / 2]int8 // the band of each bin
+	chroma [12]float64
+	energy [3]float64
+	call   edgeCall
+}
+
 // An edgeMeter measures an edge as its frames are read.
 type edgeMeter struct {
 	rate  float64
@@ -232,13 +243,9 @@ type edgeMeter struct {
 
 	// The pitch classes and the bands, gathered keySize mono frames at a
 	// time.
-	acc    []float32
-	win    []float64
-	buf    []complex128
-	class  []int8 // the pitch class of each bin, -1 for none
-	band   []int8 // the band of each bin
-	chroma [12]float64
-	energy [3]float64
+	*edgeBlock
+	acc []float32
+	buf []complex128
 
 	// The low end's envelope, every envStep, for which beat starts a bar:
 	// a one-pole low-pass at 150 Hz, and its mean square over the step.
@@ -262,16 +269,14 @@ type edgeMeter struct {
 
 func newEdgeMeter(rate int, start time.Duration) *edgeMeter {
 	m := &edgeMeter{
-		rate:  float64(rate),
-		start: start,
-		live:  beat.NewLive(rate),
-		acc:   make([]float32, 0, keySize),
-		win:   make([]float64, keySize),
-		buf:   make([]complex128, keySize),
-		class: make([]int8, keySize/2),
-		band:  make([]int8, keySize/2),
-		step:  max(1, int(envStep.Seconds()*float64(rate))),
-		lowA:  1 - math.Exp(-2*math.Pi*150/float64(rate)),
+		rate:      float64(rate),
+		start:     start,
+		live:      beat.NewLive(rate),
+		acc:       make([]float32, 0, keySize),
+		edgeBlock: new(edgeBlock),
+		buf:       make([]complex128, keySize),
+		step:      max(1, int(envStep.Seconds()*float64(rate))),
+		lowA:      1 - math.Exp(-2*math.Pi*150/float64(rate)),
 	}
 	for i := range m.win {
 		m.win[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(keySize-1))
@@ -332,6 +337,12 @@ func (m *edgeMeter) write(frames []float32, ch int) {
 
 // measure adds a full measure's pitch classes and bands.
 func (m *edgeMeter) measure() {
+	if !m.measureNative() {
+		m.measureGo()
+	}
+}
+
+func (m *edgeMeter) measureGo() {
 	for i, v := range m.acc {
 		m.buf[i] = complex(float64(v)*m.win[i], 0)
 	}

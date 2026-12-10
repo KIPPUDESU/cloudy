@@ -31,6 +31,8 @@ func LoadNativeAudio(resources string) error {
 	chroma, _ := purego.Dlsym(handle, "cloudy_audio_chroma_4096_v1")
 	kweight, _ := purego.Dlsym(handle, "cloudy_audio_kweight_v1")
 	stretchMatch, _ := purego.Dlsym(handle, "cloudy_audio_stretch_match_v1")
+	edge, _ := purego.Dlsym(handle, "cloudy_audio_edge_4096_v1")
+	nativeEdge.Store(edge)
 	nativeStretchMatch.Store(stretchMatch)
 	nativeKWeight.Store(kweight)
 	nativeChroma.Store(chroma)

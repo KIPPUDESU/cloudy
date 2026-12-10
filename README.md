@@ -202,7 +202,7 @@ curl -fsSL https://github.com/nya-owo/cloudy/releases/latest/download/install.sh
 
 ## 构建
 
-需要 Go 1.27+。macOS 还需安装 Rust（rustup）。开发或打包前运行 `scripts/build-rust-macos.sh`，按当前 Go 架构编译歌词、播放队列和音频处理库（PCM 解码、播放频谱、双声道电平、调性与响度分析，以及变速保调的拼接点搜索）。修改 Rust 源码后重新运行。要同时打包 Apple 芯片和 Intel 版，运行 `scripts/build-rust-macos.sh arm64 amd64`。
+需要 Go 1.27+。macOS 还需安装 Rust（rustup）。开发或打包前运行 `scripts/build-rust-macos.sh`，按当前 Go 架构编译歌词、播放队列和音频处理库。音频库负责 PCM 解码、播放频谱、双声道电平、调性与响度分析、变速保调的拼接点搜索，以及智能混音的首尾频谱分析。修改 Rust 源码后重新运行。要同时打包 Apple 芯片和 Intel 版，运行 `scripts/build-rust-macos.sh arm64 amd64`。
 
 ```bash
 go tool mygo dev     # 开发模式运行
