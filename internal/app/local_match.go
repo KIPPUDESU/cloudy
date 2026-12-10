@@ -1,11 +1,13 @@
 package app
 
 import (
+	"iter"
 	"os"
-	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
+	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -15,6 +17,7 @@ import (
 // with PreferLocal, every file of theirs that does not, by its title and
 // first artist. The downloads' own are a.dl.files.
 type localIndex struct {
+	native *nativeLocalMatch
 	ids    map[int64]string
 	byName map[string][]localCandidate
 }
@@ -34,30 +37,47 @@ const localMatchSlack = 2000
 // or the setting changed. On the main thread; the player reads it on its
 // own.
 func (a *app) noteLocalFiles() {
-	idx := &localIndex{ids: map[int64]string{}}
-	for _, it := range a.lib.items {
-		if id := it.Track.ID; id > 0 && idx.ids[id] == "" {
-			idx.ids[id] = it.Path
-		}
+	entries := localMatchEntries(a.lib.items, a.dl.items, a.settings.PreferLocal)
+	if native := buildNativeLocalMatch(entries); native != nil {
+		a.localFiles.Store(&localIndex{native: native})
+		return
 	}
+	idx := &localIndex{ids: map[int64]string{}}
 	if a.settings.PreferLocal {
 		idx.byName = map[string][]localCandidate{}
-		add := func(tr netease.Track, path string) {
-			if tr.ID > 0 || path == "" {
-				return // a NetEase song's file is found by its ID
+	}
+	for tr, path := range entries {
+		if tr.ID > 0 {
+			if _, ok := idx.ids[tr.ID]; !ok {
+				idx.ids[tr.ID] = path
 			}
-			if key := localMatchKey(tr); key != "" {
-				idx.byName[key] = append(idx.byName[key], localCandidate{path, tr.Duration})
-			}
-		}
-		for _, it := range a.lib.items {
-			add(it.Track, it.Path)
-		}
-		for _, it := range a.dl.items {
-			add(it.Track, it.Path)
+		} else if key := localMatchKey(*tr); key != "" {
+			idx.byName[key] = append(idx.byName[key], localCandidate{path, tr.Duration})
 		}
 	}
 	a.localFiles.Store(idx)
+}
+
+// Library ID matches are always eligible. Name matches visit the library before
+// the downloads; a positive download ID already has its own playback index.
+func localMatchEntries(library, downloads []download.Item, names bool) iter.Seq2[*netease.Track, string] {
+	return func(yield func(*netease.Track, string) bool) {
+		for source, items := range [2][]download.Item{library, downloads} {
+			if source == 1 && !names {
+				break
+			}
+			for i := range items {
+				it := &items[i]
+				if it.Path == "" || (it.Track.ID > 0 && source == 1) ||
+					(it.Track.ID <= 0 && (!names || it.Track.Duration <= 0)) {
+					continue
+				}
+				if !yield(&it.Track, it.Path) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // localFileFor is the file the song t plays from, or "" for the network: a
@@ -71,6 +91,9 @@ func (a *app) localFileFor(t netease.Track) string {
 	idx, _ := a.localFiles.Load().(*localIndex)
 	if idx == nil {
 		return ""
+	}
+	if idx.native != nil {
+		return idx.native.fileFor(t)
 	}
 	if path := idx.ids[t.ID]; path != "" {
 		return path
@@ -90,32 +113,41 @@ func (a *app) localFileFor(t netease.Track) string {
 // NetEase may each write them: in any case, full-width or not, spaced
 // anyhow. "" without either.
 func localMatchKey(t netease.Track) string {
-	artist := ""
-	if len(t.Artists) > 0 {
-		artist = t.Artists[0].Name
-	}
-	title, artist := localFold(t.Name), localFold(artist)
-	if title == "" || artist == "" || artist == localFold("未知歌手") {
-		return ""
-	}
-	return title + "\x00" + artist
+	var buf [128]byte
+	return string(appendLocalMatchKey(buf[:0], &t))
 }
 
-// localFold folds a name for matching.
-func localFold(s string) string {
-	var b strings.Builder
+// Append directly to the bulk buffer. Keep Go's simple Unicode lowercase and
+// its one replacement rune per invalid input byte identical on both backends.
+func appendLocalMatchKey(buf []byte, t *netease.Track) []byte {
+	if len(t.Artists) == 0 {
+		return buf
+	}
+	start := len(buf)
+	buf = appendLocalFold(buf, t.Name)
+	if len(buf) == start {
+		return buf
+	}
+	buf = append(buf, 0)
+	artist := len(buf)
+	buf = appendLocalFold(buf, t.Artists[0].Name)
+	if len(buf) == artist || string(buf[artist:]) == "未知歌手" {
+		return buf[:start]
+	}
+	return buf
+}
+
+func appendLocalFold(dst []byte, s string) []byte {
 	for _, r := range s {
 		switch {
-		case r == '　':
-			continue
 		case r >= '！' && r <= '～':
-			r -= 0xfee0 // full-width to half
+			r -= 0xfee0
 		case unicode.IsSpace(r):
 			continue
 		}
-		b.WriteRune(unicode.ToLower(r))
+		dst = utf8.AppendRune(dst, unicode.ToLower(r))
 	}
-	return b.String()
+	return dst
 }
 
 // scanDownloadsSoon reads the download folder a while after the window

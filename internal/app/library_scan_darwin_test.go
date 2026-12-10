@@ -11,10 +11,12 @@ import (
 
 func restoreLibrarySymbolsAfterTest(t *testing.T) {
 	t.Helper()
+	match := nativeLibraryMatch.Load()
 	sort := nativeLibrarySort.Load()
 	paths := nativeLibraryScanPaths.Load()
 	reuse := nativeLibraryScanReuse.Load()
 	t.Cleanup(func() {
+		nativeLibraryMatch.Store(match)
 		nativeLibrarySort.Store(sort)
 		nativeLibraryScanPaths.Store(paths)
 		nativeLibraryScanReuse.Store(reuse)

@@ -1,3 +1,4 @@
+mod matching;
 mod scan;
 
 use std::{ops::Range, slice};
