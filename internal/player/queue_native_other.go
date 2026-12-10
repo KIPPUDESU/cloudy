@@ -8,6 +8,8 @@ func LoadNativeQueue(string) error { return nil }
 
 func nativePlaceNext(*Player, []netease.Track) (int, bool) { return 0, false }
 
+func nativeAppendTracks(*Player, []netease.Track) bool { return false }
+
 func nativeRemoveAt(*Player, int) bool       { return false }
 func nativeReorder(*Player, []int, int) bool { return false }
 

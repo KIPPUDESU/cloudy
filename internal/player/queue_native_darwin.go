@@ -14,12 +14,13 @@ import (
 type nativeQueuePlan func(ids *int64, queued, requested uintptr, order *int, ordered uintptr, at int, current int64, out *int) uint8
 
 type queueLibrary struct {
-	shuffle    func(order *int, count uintptr, first int, seed uint64) uint8
-	navigate   func(event uint8, at, count, repeat int, feed, again bool) int
-	validOrder func(order *int, count uintptr) uint8
-	plan       nativeQueuePlan
-	remove     func(order *int, ordered, queued uintptr, pos int) uint8
-	move       func(ordered uintptr, rows *int, count uintptr, to int, out *int) uint8
+	appendTracks func(ids *int64, queued, requested uintptr) int
+	shuffle      func(order *int, count uintptr, first int, seed uint64) uint8
+	navigate     func(event uint8, at, count, repeat int, feed, again bool) int
+	validOrder   func(order *int, count uintptr) uint8
+	plan         nativeQueuePlan
+	remove       func(order *int, ordered, queued uintptr, pos int) uint8
+	move         func(ordered uintptr, rows *int, count uintptr, to int, out *int) uint8
 }
 
 var nativeQueue atomic.Pointer[queueLibrary]
@@ -43,6 +44,7 @@ func LoadNativeQueue(resources string) error {
 			purego.RegisterFunc(fn, sym)
 		}
 	}
+	registerOptional("cloudy_queue_append_v1", &lib.appendTracks)
 	registerOptional("cloudy_queue_remove_v1", &lib.remove)
 	registerOptional("cloudy_queue_reorder_v1", &lib.move)
 	registerOptional("cloudy_queue_valid_order_v1", &lib.validOrder)

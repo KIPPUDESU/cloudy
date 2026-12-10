@@ -459,6 +459,36 @@ func (p *Player) awaitFeed() {
 
 // appendTracks adds tracks to the end of the queue, but those in it.
 func (p *Player) appendTracks(tracks []netease.Track) {
+	// A single scan of the existing catalog costs less than packing its IDs.
+	// Short radio batches also fit this path when the catalog is small.
+	if len(tracks) <= 1 || (len(tracks) <= 8 && len(p.queue) <= 128) {
+		for i := range tracks {
+			if !p.hasQueuedID(tracks[i].ID) {
+				p.appendTrack(tracks[i])
+			}
+		}
+		return
+	}
+	if !nativeAppendTracks(p, tracks) {
+		p.appendTracksGo(tracks)
+	}
+}
+
+func (p *Player) hasQueuedID(id int64) bool {
+	for i := range p.queue {
+		if p.queue[i].ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Player) appendTrack(t netease.Track) {
+	p.order = append(p.order, len(p.queue))
+	p.queue = append(p.queue, t)
+}
+
+func (p *Player) appendTracksGo(tracks []netease.Track) {
 	in := make(map[int64]bool, len(p.queue))
 	for _, t := range p.queue {
 		in[t.ID] = true
@@ -466,8 +496,7 @@ func (p *Player) appendTracks(tracks []netease.Track) {
 	for _, t := range tracks {
 		if !in[t.ID] {
 			in[t.ID] = true
-			p.order = append(p.order, len(p.queue))
-			p.queue = append(p.queue, t)
+			p.appendTrack(t)
 		}
 	}
 }
