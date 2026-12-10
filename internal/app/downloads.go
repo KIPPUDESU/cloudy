@@ -384,11 +384,73 @@ func existingDownloads(items []download.Item) []download.Item {
 }
 
 func sortDownloads(items []download.Item) {
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].At.Equal(items[j].At) {
-			return items[i].Path < items[j].Path
+	if len(items) < 2 {
+		return
+	}
+	// A saved index normally arrives in order, sometimes with a new file
+	// or two. Use the bulk sorter once we see more disorder than that.
+	var runs [2]int // starts of the next two sorted runs
+	count := 0
+	for i := range items {
+		if items[i].At != items[i].At.Round(0) {
+			// Go compares two monotonic readings directly, even if the wall
+			// clock moved between them. Download completions can carry one.
+			sortDownloadsGo(items)
+			return
 		}
-		return items[i].At.After(items[j].At)
+		if i > 0 && compareDownloadItems(&items[i-1], &items[i]) > 0 {
+			if count == len(runs) {
+				if !tryNativeLibrarySort(items) {
+					sortDownloadsGo(items)
+				}
+				return
+			}
+			runs[count] = i
+			count++
+		}
+	}
+	for i := range count {
+		end := len(items)
+		if i+1 < count {
+			end = runs[i+1]
+		}
+		mergeDownloadRuns(items[:end], runs[i])
+	}
+}
+
+// The two runs are already sorted. Trim their ordered prefix and suffix;
+// a single misplaced file then takes one move, after its earlier equals.
+func mergeDownloadRuns(items []download.Item, mid int) {
+	left := sort.Search(mid, func(i int) bool {
+		return compareDownloadItems(&items[i], &items[mid]) > 0
+	})
+	right := mid + sort.Search(len(items)-mid, func(i int) bool {
+		return compareDownloadItems(&items[mid+i], &items[mid-1]) >= 0
+	})
+	switch {
+	case mid-left == 1:
+		moved := items[left]
+		copy(items[left:right-1], items[mid:right])
+		items[right-1] = moved
+	case right-mid == 1:
+		moved := items[mid]
+		copy(items[left+1:mid+1], items[left:mid])
+		items[left] = moved
+	default:
+		sortDownloadsGo(items[left:right])
+	}
+}
+
+func compareDownloadItems(a, b *download.Item) int {
+	if byTime := b.At.Compare(a.At); byTime != 0 {
+		return byTime
+	}
+	return strings.Compare(a.Path, b.Path)
+}
+
+func sortDownloadsGo(items []download.Item) {
+	sort.SliceStable(items, func(i, j int) bool {
+		return compareDownloadItems(&items[i], &items[j]) < 0
 	})
 }
 

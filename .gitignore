@@ -7,3 +7,4 @@ mygo_windows_*.syso
 /resources/darwin-*/libcloudy_lyrics.dylib
 /resources/darwin-*/libcloudy_queue.dylib
 /resources/darwin-*/libcloudy_audio.dylib
+/resources/darwin-*/libcloudy_library.dylib
