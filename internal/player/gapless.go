@@ -360,33 +360,73 @@ func (p *Player) crossfade() time.Duration {
 	return p.Crossfade()
 }
 
+// Periodic end checks reuse the automatic navigation decision while its inputs
+// agree. Cache a play-order row only: moving songs within the order can change
+// the identity to preload without changing the row.
+type automaticTarget struct {
+	from automaticOrder
+	row  int
+}
+
+type automaticOrder struct {
+	at, count int
+	repeat    RepeatMode
+	radio     bool
+}
+
+// automaticPosition follows natural completion. Stop-after and the one-shot
+// replay have already been handled before the player considers a transition.
+func (p *Player) automaticPosition() int {
+	from := automaticOrder{p.at, len(p.order), p.repeat, p.feed != nil}
+	if from.count == 0 {
+		return navIdle
+	}
+	if p.upcoming.from != from {
+		p.upcoming = automaticTarget{from, p.navigation(navEnded)}
+	}
+	return p.upcoming.row
+}
+
+// A changed queue, mode or quality can invalidate a transition after the
+// outgoing deck is already armed for the previously chosen track.
+func (p *Player) discardUpcoming() {
+	if n := p.pre; n != nil {
+		p.pre = nil
+		n.discard()
+	}
+	if p.isArmed() || (p.endFade != 0 && p.endFade == p.gen) {
+		p.cancelEndFade()
+	}
+}
+
 // nearEnd readies what plays next, left before the track playing ends:
 // loads it, and as the end comes, fades one into the other.
 func (p *Player) nearEnd(left time.Duration) {
 	if !p.playing || p.out == nil || p.seeking || p.track == nil {
 		return
 	}
-	at := p.nextPosition()
-	if at < 0 || p.StopAfterSong || p.Again() {
+	if p.StopAfterSong || p.Again() {
+		p.discardUpcoming()
 		return
 	}
-	smart := p.smart() && p.track.ProgramID == 0 && p.Duration() >= smartLeast
-	if p.repeat == RepeatOne {
-		if smart {
-			p.smartEnd(at)
+	at := p.automaticPosition()
+	if at < 0 {
+		p.discardUpcoming()
+		if at == navReplay && p.smart() && p.track.ProgramID == 0 && p.Duration() >= smartLeast {
+			p.smartEnd(p.at)
 		}
 		return
 	}
 	next := p.queue[p.order[at]]
 	if n := p.pre; n == nil || n.at != at || n.id != next.ID || n.level != p.level() {
 		if n != nil {
-			n.discard()
+			p.discardUpcoming()
 		}
 		p.startPreload(at)
 	}
 	d := p.crossfade()
 	if p.smart() {
-		if smart && next.ProgramID == 0 && next.Length() >= smartLeast && p.smartEnd(at) {
+		if p.track.ProgramID == 0 && next.ProgramID == 0 && p.Duration() >= smartLeast && next.Length() >= smartLeast && p.smartEnd(at) {
 			return
 		}
 		// Not measured: a plain fade, but within an album.
@@ -518,6 +558,17 @@ func (p *Player) disarm() {
 	}
 	if p.layer != nil {
 		p.layer.use(nil)
+	}
+}
+
+// cancelEndFade lets the song continue after the planned transition is canceled.
+func (p *Player) cancelEndFade() {
+	p.disarm()
+	if p.endFade == p.gen {
+		p.endFade, p.fadeInNext = 0, 0
+		if p.playing {
+			p.fade.fade(1, fadeIn, nil)
+		}
 	}
 }
 

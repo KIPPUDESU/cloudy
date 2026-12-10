@@ -153,17 +153,18 @@ type Player struct {
 	startAt time.Duration // where in the next track loaded to start
 	roundAt time.Time     // when the track last went round without its silence
 
-	pre        *preload      // the next track, loading as this one nears its end
-	watchDone  chan struct{} // closed to stop watching the track's end
-	endFade    int           // the load whose end fades, once
-	lastJoin   string        // how the last smart join was planned, for app_state
-	again      int           // one past the load to play once more as it ends (SetAgain), 0 for none
-	fadeInNext time.Duration // how long the next track loaded fades in
-	crossNext  *crossing     // the next track comes in under the one before
-	crossing   *crossing     // the track loading comes in under the one before
-	deck       *deck         // the last of the sound of the track playing
-	armed      *armed        // the end of the track playing, set to fade out
-	tail       *tail         // the track before, fading out under this one
+	upcoming   automaticTarget // play-order row for the next automatic transition
+	pre        *preload        // the next track, loading as this one nears its end
+	watchDone  chan struct{}   // closed to stop watching the track's end
+	endFade    int             // the load whose end fades, once
+	lastJoin   string          // how the last smart join was planned, for app_state
+	again      int             // one past the load to play once more as it ends (SetAgain), 0 for none
+	fadeInNext time.Duration   // how long the next track loaded fades in
+	crossNext  *crossing       // the next track comes in under the one before
+	crossing   *crossing       // the track loading comes in under the one before
+	deck       *deck           // the last of the sound of the track playing
+	armed      *armed          // the end of the track playing, set to fade out
+	tail       *tail           // the track before, fading out under this one
 
 	lyrics       []lyrics.Line
 	lyricsLoaded bool
@@ -731,14 +732,7 @@ func (p *Player) Seek(t time.Duration) {
 	}
 	// Moved, it plays on as it is: an end set to fade out, or a beginning
 	// fading in, was of where it was.
-	p.disarm()
-	// Back from where this track was fading out at its end: it plays on.
-	if p.endFade == p.gen {
-		p.endFade, p.fadeInNext = 0, 0
-		if p.playing {
-			p.fade.fade(1, fadeIn, nil)
-		}
-	}
+	p.cancelEndFade()
 	if p.stream != nil {
 		if dl, _ := p.stream.source(); dl != nil {
 			dl.hurry()
