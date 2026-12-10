@@ -19,6 +19,13 @@ func timed(lyrics string) bool {
 // readUSLT reads an ID3 unsynchronised lyrics frame: its encoding, its
 // language, a description, and the lyrics.
 func readUSLT(b []byte) string {
+	if text, ok := nativeID3Lyrics(b, false); ok {
+		return text
+	}
+	return readUSLTGo(b)
+}
+
+func readUSLTGo(b []byte) string {
 	if len(b) < 5 {
 		return ""
 	}
@@ -35,6 +42,13 @@ func readUSLT(b []byte) string {
 // frames, the other kind, are left out. Pieces may be whole lines or the
 // syllables of one, a new line beginning with a line break.
 func readSYLT(b []byte) string {
+	if text, ok := nativeID3Lyrics(b, true); ok {
+		return text
+	}
+	return readSYLTGo(b)
+}
+
+func readSYLTGo(b []byte) string {
 	if len(b) < 7 {
 		return ""
 	}

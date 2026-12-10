@@ -3,7 +3,6 @@ package player
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -220,24 +219,27 @@ func FetchLyrics(t netease.Track, of func(id int64) (netease.LyricTexts, error))
 	if lines := ownLyrics(t); len(lines) > 0 {
 		return lines, nil
 	}
+	order, sidecar := local.LyricSources(t.LocalPath, t.ID)
 	var err error
-	if t.ID > 0 {
-		var got netease.LyricTexts
-		if got, err = of(t.ID); err == nil {
-			if lines := lyrics.AddRoman(lyrics.Build(got.LRC, got.Translation, got.YRC), got.Roman); len(lines) > 0 {
+	for _, source := range order {
+		switch source {
+		case local.OnlineLyrics:
+			var got netease.LyricTexts
+			if got, err = of(t.ID); err == nil {
+				if lines := lyrics.AddRoman(lyrics.Build(got.LRC, got.Translation, got.YRC), got.Roman); len(lines) > 0 {
+					return lines, nil
+				}
+			}
+		case local.SidecarLyrics:
+			if b, e := os.ReadFile(sidecar); e == nil {
+				if lines := lyrics.FromText(string(b)); len(lines) > 0 {
+					return lines, nil
+				}
+			}
+		case local.EmbeddedLyrics:
+			if lines := lyrics.FromText(local.LyricsOf(t.LocalPath)); len(lines) > 0 {
 				return lines, nil
 			}
-		}
-	}
-	if t.LocalPath != "" {
-		if b, e := os.ReadFile(strings.TrimSuffix(t.LocalPath, filepath.Ext(t.LocalPath)) + ".lrc"); e == nil {
-			if lines := lyrics.FromText(string(b)); len(lines) > 0 {
-				return lines, nil
-			}
-		}
-		// Lyrics a tagging app wrote into the file itself.
-		if lines := lyrics.FromText(local.LyricsOf(t.LocalPath)); len(lines) > 0 {
-			return lines, nil
 		}
 	}
 	return nil, err

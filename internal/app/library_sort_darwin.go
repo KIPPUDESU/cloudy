@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"netease-music-mygo/internal/download"
+	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/native"
 )
 
@@ -21,11 +22,12 @@ func loadNativeLibrary(resources string) error {
 	handle, err := native.OpenLibrary(resources, "libcloudy_library.dylib")
 	var sortFn, paths, reuse uintptr
 	match := registerLibraryMatch(handle)
+	lyrics := local.RegisterNativeLyricSources(handle)
 	if err == nil {
 		sortFn, err = purego.Dlsym(handle, "cloudy_library_sort_v1")
 		paths, _ = purego.Dlsym(handle, "cloudy_library_scan_paths_v1")
 		reuse, _ = purego.Dlsym(handle, "cloudy_library_scan_reuse_v1")
-		if sortFn == 0 && paths == 0 && reuse == 0 && !match {
+		if sortFn == 0 && paths == 0 && reuse == 0 && !match && !lyrics {
 			purego.Dlclose(handle)
 		} else {
 			err = nil

@@ -1,3 +1,4 @@
+mod local_lyrics;
 mod matching;
 mod scan;
 
