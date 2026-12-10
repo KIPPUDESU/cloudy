@@ -44,7 +44,7 @@ func mp4Atoms(r io.ReaderAt, off, end int64) []mp4Atom {
 			}
 			size, head = int64(binary.BigEndian.Uint64(h[8:16])), 16
 		}
-		if size < head || off+size > end {
+		if size < head || size > end-off {
 			break
 		}
 		out = append(out, mp4Atom{typ: string(h[4:8]), body: off + head, size: size - head})
@@ -97,6 +97,9 @@ func readMP4(r io.ReaderAt, size int64, s *Song) {
 	// meta has a version and flags before its boxes.
 	ilst, ok := mp4Find(mp4Atoms(m, meta.body+4, meta.body+meta.size), "ilst")
 	if !ok {
+		return
+	}
+	if tryNativeTags(tagITunes, b[ilst.body:ilst.body+ilst.size], s) {
 		return
 	}
 	for _, item := range mp4Atoms(m, ilst.body, ilst.body+ilst.size) {
@@ -223,6 +226,9 @@ func readDFF(r io.ReaderAt, size int64, s *Song) {
 		}
 		id, n := string(ch[:4]), int64(binary.BigEndian.Uint64(ch[4:12]))
 		body := off + 12
+		if n < 0 || n > size-body {
+			break
+		}
 		switch id {
 		case "PROP":
 			for p := body + 4; p+12 <= body+n; {
@@ -231,6 +237,9 @@ func readDFF(r io.ReaderAt, size int64, s *Song) {
 					break
 				}
 				sid, sn := string(sub[:4]), int64(binary.BigEndian.Uint64(sub[4:12]))
+				if sn < 0 || sn > body+n-p-12 {
+					break
+				}
 				switch sid {
 				case "FS  ":
 					rate = binary.BigEndian.Uint32(sub[12:16])

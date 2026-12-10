@@ -1,6 +1,7 @@
 mod local_lyrics;
 mod matching;
 mod scan;
+mod tags;
 
 use std::{ops::Range, slice};
 

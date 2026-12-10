@@ -76,6 +76,9 @@ func readWAV(r io.ReaderAt, size int64, s *Song) {
 // the title, artist, album and track. Its strings carry no encoding: UTF-8
 // where they are that, else taken for GBK, as Chinese Windows writes them.
 func readWAVInfo(b []byte, s *Song) {
+	if tryNativeTags(tagRIFFInfo, b, s) {
+		return
+	}
 	for len(b) >= 8 {
 		id, n := string(b[:4]), int(binary.LittleEndian.Uint32(b[4:8]))
 		if n > len(b)-8 {

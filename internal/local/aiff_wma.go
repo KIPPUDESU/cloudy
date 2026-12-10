@@ -25,7 +25,7 @@ func readAIFF(r io.ReaderAt, size int64, s *Song) {
 	if kind := string(h[8:12]); kind != "AIFF" && kind != "AIFC" {
 		return
 	}
-	var name, author string
+	var name, author []byte
 	for off := int64(12); off+8 <= size; {
 		var c [8]byte
 		if _, err := r.ReadAt(c[:], off); err != nil {
@@ -50,21 +50,28 @@ func readAIFF(r io.ReaderAt, size int64, s *Song) {
 				}
 			}
 		case "NAME", "AUTH":
-			if n > 0 && n < 1<<10 && body+n <= size {
-				b := make([]byte, n)
-				if _, err := r.ReadAt(b, body); err == nil {
+			if n > 0 && n < 1<<10 && n <= size-body {
+				chunk := make([]byte, 8+n)
+				copy(chunk, c[:])
+				if _, err := r.ReadAt(chunk[8:], body); err == nil {
 					if id == "NAME" {
-						name = riffText(b)
+						name = chunk
 					} else {
-						author = riffText(b)
+						author = chunk
 					}
 				}
 			}
 		}
 		off = body + n + n&1
 	}
-	s.Title = first(s.Title, name)
-	s.Artist = first(s.Artist, author)
+	// AIFF keeps the last NAME and AUTH, even when the decoded value is
+	// empty. Apply them after all ID3 chunks so ID3 fields win.
+	if name != nil && !tryNativeTags(tagAIFFText, name, s) {
+		s.Title = first(s.Title, riffText(name[8:]))
+	}
+	if author != nil && !tryNativeTags(tagAIFFText, author, s) {
+		s.Artist = first(s.Artist, riffText(author[8:]))
+	}
 }
 
 // extended80 reads an 80-bit IEEE 754 extended float, big-endian, as AIFF
@@ -107,7 +114,7 @@ func readWMA(r io.ReaderAt, size int64, s *Song) {
 			break
 		}
 		n := int64(le.Uint64(c[16:24]))
-		if n < 24 || off+n > end {
+		if n < 24 || n > end-off {
 			break
 		}
 		body := make([]byte, n-24)
@@ -124,6 +131,9 @@ func readWMA(r io.ReaderAt, size int64, s *Song) {
 				s.Duration = d
 			}
 		case bytes.Equal(c[:16], asfContent) && len(body) >= 10:
+			if tryNativeTags(tagASFContent, body, s) {
+				break
+			}
 			lens := [5]int{}
 			for i := range lens {
 				lens[i] = int(le.Uint16(body[2*i:]))
@@ -149,6 +159,9 @@ func readWMA(r io.ReaderAt, size int64, s *Song) {
 // readASFExtended reads the album, the album's artist and the track from
 // an extended content description's attributes.
 func readASFExtended(b []byte, s *Song) {
+	if tryNativeTags(tagASFExtended, b, s) {
+		return
+	}
 	le := binary.LittleEndian
 	count := int(le.Uint16(b))
 	at := 2

@@ -23,11 +23,12 @@ func loadNativeLibrary(resources string) error {
 	var sortFn, paths, reuse uintptr
 	match := registerLibraryMatch(handle)
 	lyrics := local.RegisterNativeLyricSources(handle)
+	tags := local.RegisterNativeTags(handle)
 	if err == nil {
 		sortFn, err = purego.Dlsym(handle, "cloudy_library_sort_v1")
 		paths, _ = purego.Dlsym(handle, "cloudy_library_scan_paths_v1")
 		reuse, _ = purego.Dlsym(handle, "cloudy_library_scan_reuse_v1")
-		if sortFn == 0 && paths == 0 && reuse == 0 && !match && !lyrics {
+		if sortFn == 0 && paths == 0 && reuse == 0 && !match && !lyrics && !tags {
 			purego.Dlclose(handle)
 		} else {
 			err = nil

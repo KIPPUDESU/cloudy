@@ -231,7 +231,11 @@ func readID3v2(b []byte, s *Song) {
 		return
 	}
 	version, flags := b[3], b[5]
-	b = b[10 : 10+syncsafe(b[6:10])]
+	n := syncsafe(b[6:10])
+	if n > int64(len(b)-10) {
+		return
+	}
+	b = b[10 : 10+n]
 	if flags&0x80 != 0 {
 		b = deunsynchronize(b)
 	}
@@ -245,6 +249,9 @@ func readID3v2(b []byte, s *Song) {
 		} else {
 			off = 4 + int(binary.BigEndian.Uint32(b[:4]))
 		}
+	}
+	if version >= 2 && version <= 4 && off >= 0 && off < len(b) && tryNativeTags(int(version), b[off:], s) {
+		return
 	}
 	for off >= 0 && off < len(b) {
 		if b[off] == 0 {
@@ -319,6 +326,9 @@ func readID3v1(r io.ReaderAt, size int64, s *Song) {
 	}
 	b := make([]byte, 128)
 	if n, _ := r.ReadAt(b, size-128); n < 128 || string(b[:3]) != "TAG" {
+		return
+	}
+	if tryNativeTags(tagID3v1, b, s) {
 		return
 	}
 	clean := func(b []byte) string {
@@ -617,6 +627,9 @@ func readStreamInfo(b []byte, s *Song) {
 }
 
 func readVorbisComment(b []byte, s *Song) {
+	if tryNativeTags(tagVorbis, b, s) {
+		return
+	}
 	read := func() (string, bool) {
 		if len(b) < 4 {
 			return "", false
@@ -681,10 +694,13 @@ func readVorbisComment(b []byte, s *Song) {
 }
 
 func readFLACPicture(b []byte, s *Song) {
+	if tryNativeTags(tagFLACPicture, b, s) {
+		return
+	}
 	if len(b) < 8 {
 		return
 	}
-	typ := b[0]
+	typ := byte(min(binary.BigEndian.Uint32(b[:4]), 255))
 	mb, b := flacBytes(b[4:])
 	mime := string(mb)
 	if mime == "" {
