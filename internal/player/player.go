@@ -666,22 +666,23 @@ var yieldOutput = audio.Yield
 
 // TogglePlay pauses, fading out, or plays, fading in.
 func (p *Player) TogglePlay() {
-	if p.out == nil {
-		switch {
-		case p.loading:
-			// It plays once loaded, or not.
-			p.playing = !p.playing
-			if !p.playing && p.retryTimer != nil {
-				p.stop()
-			}
-			p.sync()
-		case len(p.order) > 0:
-			p.loadSkipping(max(p.at, 0), 0, true, p.pending, 1)
+	p.controlPlayback(transportToggle)
+}
+
+func (p *Player) controlPlayback(command transportCommand) {
+	switch action := p.transportPlan(command); action {
+	case transportLoad:
+		p.loadSkipping(max(p.at, 0), 0, true, p.pending, 1)
+	case transportWantPlay, transportWantPause, transportCancelRetry:
+		p.playing = action == transportWantPlay
+		if action == transportCancelRetry {
+			p.stop()
 		}
-		return
-	}
-	out := p.out
-	if p.playing {
+		p.sync()
+	case transportResume:
+		p.resume(true)
+	case transportPauseOutput:
+		out := p.out
 		p.playing = false
 		p.cutTail()
 		p.fade.fade(0, fadeOut, func() {
@@ -697,9 +698,7 @@ func (p *Player) TogglePlay() {
 			})
 		})
 		p.sync()
-		return
 	}
-	p.resume(true)
 }
 
 // resume can restart an ended track for the play button. An explicit seek
@@ -726,26 +725,27 @@ const seekGap = 30 * time.Millisecond
 // which the audio player fades over a few milliseconds, rather than
 // cutting from one sound to the other with a click.
 func (p *Player) Seek(t time.Duration) {
-	if p.out == nil {
-		p.pending = t
-		return
-	}
-	// Moved, it plays on as it is: an end set to fade out, or a beginning
-	// fading in, was of where it was.
-	p.cancelEndFade()
-	if p.stream != nil {
-		if dl, _ := p.stream.source(); dl != nil {
-			dl.hurry()
+	if p.out != nil {
+		// The old end fade and buffered transition no longer apply at t.
+		p.cancelEndFade()
+		if p.stream != nil {
+			if dl, _ := p.stream.source(); dl != nil {
+				dl.hurry()
+			}
 		}
 	}
 	out := p.out
-	// Paused, it jumps at once; but a seek on its way paused it only for
-	// the jump, and this one takes its place, playing on from there.
-	if !out.Playing() && !p.seeking {
+	switch p.transportPlan(transportSeek) {
+	case transportPendingSeek:
+		p.pending = t
+		return
+	case transportSeekNow:
 		out.Seek(p.heard(t))
 		p.sync()
 		return
 	}
+	// A seek on its way paused the device only for the jump. This seek
+	// replaces it and takes over the pending resume.
 	p.seekGen++
 	gen := p.seekGen
 	p.seeking, p.seekTo = true, t

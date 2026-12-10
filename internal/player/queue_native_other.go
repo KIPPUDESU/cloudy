@@ -17,3 +17,7 @@ func nativeFullOrder([]int) (bool, bool) { return false, false }
 
 func nativeShuffle([]int, int) bool                               { return false }
 func nativeNavigation(*Player, navigationEvent, bool) (int, bool) { return 0, false }
+
+func nativeTransport(transportCommand, transportState) (transportAction, bool) {
+	return transportIdle, false
+}

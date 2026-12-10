@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/player"
 )
 
 // editTestApp is signed in, with liked songs, two playlists of their own
@@ -504,5 +505,36 @@ func TestSongMenuClosesOnRightClickAndScroll(t *testing.T) {
 	settle()
 	if a.menu.open {
 		t.Error("the menu stayed open as the list scrolled")
+	}
+}
+
+// Adding a playlist twice while paused saves just its playable new songs in order and preserves the seek position.
+func TestQueuePlaylistKeepsSessionPosition(t *testing.T) {
+	if dir := os.Getenv("CLOUDY_TEST_QUEUE_RESOURCES"); dir != "" {
+		if err := player.LoadNativeQueue(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := newTestApp()
+	a.pl.Cue([]netease.Track{{ID: 7, Name: "current", Duration: 60000}})
+	a.pl.Seek(17 * time.Second)
+	tracks := []netease.Track{
+		{ID: 7}, {ID: 8, Fee: 1}, {ID: 9, LocalPath: "local.flac"}, {ID: 10, ProgramID: 4},
+	}
+	for id := int64(11); id <= 42; id++ {
+		tracks = append(tracks, netease.Track{ID: id, Name: "first"}, netease.Track{ID: id, Name: "duplicate"})
+	}
+	a.playlists[617] = &netease.Playlist{ID: 617, Tracks: tracks}
+	a.queuePlaylist(617)
+	a.queuePlaylist(617)
+	saved, ok := a.pl.Session()
+	if !ok || a.pl.Playing() || a.pl.Current().ID != 7 || saved.At != 0 || saved.Position != 17000 ||
+		len(saved.Queue) != 33 || len(saved.Order) != 33 {
+		t.Fatalf("session after adding playlist: row %d, position %d, %d queued", saved.At, saved.Position, len(saved.Queue))
+	}
+	for row, song := range saved.Queue[1:] {
+		if song.ID != int64(11+row) || song.Name != "first" || saved.Order[row+1] != row+1 {
+			t.Fatalf("unexpected queued row %d: %+v", row+1, song)
+		}
 	}
 }

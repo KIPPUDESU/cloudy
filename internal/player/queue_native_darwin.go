@@ -14,6 +14,7 @@ import (
 type nativeQueuePlan func(ids *int64, queued, requested uintptr, order *int, ordered uintptr, at int, current int64, out *int) uint8
 
 type queueLibrary struct {
+	transport    func(command, state uint8) uint8
 	appendTracks func(ids *int64, queued, requested uintptr) int
 	shuffle      func(order *int, count uintptr, first int, seed uint64) uint8
 	navigate     func(event uint8, at, count, repeat int, feed, again bool) int
@@ -45,6 +46,7 @@ func LoadNativeQueue(resources string) error {
 		}
 	}
 	registerOptional("cloudy_queue_append_v1", &lib.appendTracks)
+	registerOptional("cloudy_queue_transport_v1", &lib.transport)
 	registerOptional("cloudy_queue_remove_v1", &lib.remove)
 	registerOptional("cloudy_queue_reorder_v1", &lib.move)
 	registerOptional("cloudy_queue_valid_order_v1", &lib.validOrder)
@@ -197,4 +199,38 @@ func nativeNavigation(p *Player, event navigationEvent, again bool) (int, bool) 
 	// Waiting can cancel a load, and pausing or replaying affects live
 	// audio. Confirm these no-row actions against the current Go state.
 	return result, result >= navReplay && result == p.navigationGo(event, again)
+}
+
+func nativeTransport(command transportCommand, s transportState) (transportAction, bool) {
+	lib := nativeQueue.Load()
+	if lib == nil || lib.transport == nil {
+		return transportIdle, false
+	}
+	a := transportAction(lib.transport(uint8(command), uint8(s)))
+	if command == transportSeek {
+		if s&stateOutput == 0 {
+			return a, a == transportPendingSeek
+		}
+		return a, a == transportSeekNow || a == transportSeekAfterPause
+	}
+	// A wrong command or an incompatible library cannot dereference a
+	// missing device, start the queue on a pause, or cancel a live output.
+	switch a {
+	case transportIdle:
+		return a, true
+	case transportResume:
+		return a, s&stateOutput != 0 && command != transportPause
+	case transportPauseOutput:
+		return a, s&stateOutput != 0 && command != transportPlay
+	case transportLoad:
+		return a, s&(stateOutput|stateLoading|stateQueued) == stateQueued && command != transportPause
+	case transportWantPlay:
+		return a, s&(stateOutput|stateLoading) == stateLoading && command != transportPause
+	case transportWantPause:
+		return a, s&stateOutput == 0 && command != transportPlay
+	case transportCancelRetry:
+		return a, s&(stateOutput|stateLoading|stateRetry) == stateLoading|stateRetry && command != transportPlay
+	default:
+		return a, false
+	}
 }

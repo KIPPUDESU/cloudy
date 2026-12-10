@@ -64,13 +64,9 @@ func (p *Player) Go(i int, from time.Duration, play bool) {
 
 // SetPlaying plays or pauses, as asked, when it does not already.
 func (p *Player) SetPlaying(play bool) {
-	switch {
-	case p.playing == play:
-	case !play && p.out == nil && !p.loading:
-		// Nothing loaded to pause: it stays put, not to play.
-		p.playing = false
-		p.sync()
-	default:
-		p.TogglePlay()
+	if play {
+		p.controlPlayback(transportPlay)
+	} else {
+		p.controlPlayback(transportPause)
 	}
 }
