@@ -685,6 +685,9 @@ func (a *app) finishDownload(item download.Item, err error) {
 		a.toast = "下载失败：" + err.Error()
 		a.dl.queue.fail(tr, err.Error())
 	}
+	if err == nil {
+		a.libraryDownloadArrived(item.Path)
+	}
 	a.pumpDownload()
 	a.saveDownloadQueue()
 	a.redraw()

@@ -17,13 +17,15 @@ import (
 // (settings.LocalFolders): read once, kept in an index of its own, and read
 // again as the folders change.
 type localLibrary struct {
-	items  []download.Item
-	tracks []netease.Track // items as the player queues them
-	loaded bool
-	err    string
+	items   []download.Item
+	offline []download.Item // retained for a configured root that could not be read
+	tracks  []netease.Track // items as the player queues them
+	loaded  bool
+	err     string
 	// The folders being read: scanning is the scan's number while it runs,
 	// scanGen the last begun; scanned says how far it has read.
 	scanning, scanGen int
+	scanAgain         bool // a download arrived after the current scan began
 	scanned           *scanCount
 	index             string // where the index is kept
 	artDir            string // where the covers of the files are kept
@@ -65,7 +67,20 @@ func (a *app) loadLibrary(scan bool) {
 	first := !a.lib.loaded
 	if first {
 		items, _ := a.libraryStore().Load()
-		a.setLibrary(existingDownloads(items))
+		// Include inaccessible rows in the rescan's lookup so unplugging and
+		// restarting does not discard a drive's metadata.
+		active := items[:0]
+		for _, item := range items {
+			if !libraryContains(a.settings.LocalFolders, item.Path) {
+				continue
+			}
+			if _, err := os.Stat(item.Path); err != nil {
+				a.lib.offline = append(a.lib.offline, item)
+			} else {
+				active = append(active, item)
+			}
+		}
+		a.setLibrary(active)
 		a.lib.loaded = true
 		a.watchLibrary()
 	}
@@ -91,40 +106,70 @@ func (a *app) setLibrary(items []download.Item) {
 func (a *app) scanLibraryLater() {
 	a.lib.scanGen++
 	gen := a.lib.scanGen
+	a.lib.scanAgain = false
 	dirs := slices.Clone(a.settings.LocalFolders)
-	indexed := slices.Clone(a.lib.items)
+	indexed := slices.Concat(a.lib.items, a.lib.offline)
 	count := &scanCount{}
 	a.lib.scanned = count
 	art := a.libraryArt()
-	run := func() ([]download.Item, error) {
-		return scanLibrary(dirs, indexed, art, func(n, all int) {
+	run := func() libraryScanResult {
+		return readLibraryFolders(dirs, indexed, art, func(n, all int) {
 			count.all.Store(int64(all))
 			count.done.Store(int64(n))
 		})
 	}
-	finish := func(items []download.Item, err error) {
-		if gen != a.lib.scanGen {
-			return // other folders, or another scan, since
-		}
-		a.lib.scanning = 0
-		a.lib.err = ""
-		if err != nil {
-			a.lib.err = "有文件夹无法读取：" + err.Error()
-		}
-		a.setLibrary(items)
-		a.libraryStore().Save(items)
-		a.redraw()
-	}
+
 	a.lib.scanning = gen
 	if a.win == nil {
-		finish(run()) // no window to come back to (tests)
+		a.finishLibraryScan(gen, run()) // no window to come back to (tests)
 		return
 	}
 	go func() {
-		items, err := run()
-		a.post(func() { finish(items, err) })
+		result := run()
+		a.post(func() { a.finishLibraryScan(gen, result) })
 	}()
 	a.redraw()
+}
+
+func (a *app) finishLibraryScan(gen int, result libraryScanResult) {
+	if gen != a.lib.scanGen {
+		return // another scan has started with newer folders
+	}
+	a.lib.scanning = 0
+	a.lib.err = ""
+	if result.err != nil {
+		a.lib.err = "有文件夹无法读取：" + result.err.Error()
+	}
+	a.lib.offline = result.offline
+	a.setLibrary(result.items)
+	if err := a.saveLibrary(); err != nil && a.lib.err == "" {
+		a.lib.err = "无法保存本地音乐记录：" + err.Error()
+	}
+	a.redraw()
+	if a.lib.scanAgain {
+		a.scanLibraryLater()
+	}
+}
+
+func (a *app) saveLibrary() error {
+	items := a.lib.items
+	if len(a.lib.offline) > 0 {
+		items = slices.Concat(items, a.lib.offline)
+	}
+	return a.libraryStore().Save(items)
+}
+
+// A completed download may be in one of the library folders even after the
+// downloads folder changed. Read its actual tags like any other local file.
+func (a *app) libraryDownloadArrived(path string) {
+	if !libraryContains(a.settings.LocalFolders, path) {
+		return
+	}
+	if a.lib.scanning != 0 {
+		a.lib.scanAgain = true
+		return
+	}
+	a.loadLibrary(true)
 }
 
 // scanningLibrary reports whether the folders are being read, and how far.

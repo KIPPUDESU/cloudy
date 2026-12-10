@@ -250,7 +250,7 @@ func (a *app) ownCoversChanged(songPath string) {
 		a.saveDownloads()
 		if len(a.lib.items) > 0 {
 			a.setLibrary(a.lib.items)
-			a.libraryStore().Save(a.lib.items)
+			a.saveLibrary()
 		}
 	}
 	a.redraw()

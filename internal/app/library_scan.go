@@ -2,6 +2,8 @@ package app
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
 
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
@@ -55,16 +57,30 @@ func planLibraryScan(indexed []download.Item, paths []string) ([]string, []int) 
 // scanLibrary reads the songs in dirs and below them. The first folder that
 // cannot be read is reported; the others are read all the same.
 func scanLibrary(dirs []string, indexed []download.Item, artDir string, progress func(done, all int)) ([]download.Item, error) {
-	var paths []string
-	var failed error
+	result := readLibraryFolders(dirs, indexed, artDir, progress)
+	return result.items, result.err
+}
+
+type libraryScanResult struct {
+	items, offline []download.Item
+	err            error
+}
+
+// A failed root may be an unplugged drive. Keep its last metadata for the
+// next scan; only files found on this scan enter the playable catalog.
+func readLibraryFolders(dirs []string, indexed []download.Item, artDir string, progress func(done, all int)) libraryScanResult {
+	var result libraryScanResult
+	var paths, unavailable, scanned []string
 	for _, dir := range dirs {
 		found, err := local.Paths(dir)
 		if err != nil {
-			if failed == nil {
-				failed = err
+			unavailable = append(unavailable, downloadPathKey(dir))
+			if result.err == nil {
+				result.err = err
 			}
 			continue
 		}
+		scanned = append(scanned, dir)
 		paths = append(paths, found...)
 	}
 	bulk := len(paths) >= libraryScanMinPaths
@@ -81,7 +97,60 @@ func scanLibrary(dirs []string, indexed []download.Item, artDir string, progress
 	if progress != nil {
 		progress(len(paths), len(paths))
 	}
-	return out, failed
+	// A drive can disappear after traversal but before the final batch's stat.
+	for _, dir := range scanned {
+		if _, err := os.Stat(dir); err != nil {
+			unavailable = append(unavailable, downloadPathKey(dir))
+			if result.err == nil {
+				result.err = err
+			}
+		}
+	}
+	result.items = out
+	if len(unavailable) != 0 {
+		// A reachable overlapping root can still have supplied a valid row.
+		seen := make(map[string]bool, len(out))
+		result.items = out[:0]
+		for _, item := range out {
+			key := downloadPathKey(item.Path)
+			seen[key] = true
+			if libraryContains(unavailable, key) {
+				if _, err := os.Stat(item.Path); err != nil {
+					result.offline = append(result.offline, item)
+					continue
+				}
+			}
+			result.items = append(result.items, item)
+		}
+		// Old index snapshots can repeat a path. As on an ordinary scan,
+		// keep the last cached row for a key.
+		retained := len(result.offline)
+		for _, it := range slices.Backward(indexed) {
+			key := downloadPathKey(it.Path)
+			if !seen[key] && libraryContains(unavailable, key) {
+				seen[key] = true
+				result.offline = append(result.offline, it)
+			}
+		}
+		slices.Reverse(result.offline[retained:])
+	}
+	return result
+}
+
+// libraryContains compares canonical paths using the host's directory rules.
+func libraryContains(roots []string, path string) bool {
+	if !filepath.IsAbs(path) {
+		path = downloadPathKey(path)
+	}
+	for _, root := range roots {
+		if !filepath.IsAbs(root) {
+			root = downloadPathKey(root)
+		}
+		if pathWithin(root, path) {
+			return true
+		}
+	}
+	return false
 }
 
 type libraryScanBatch struct {
