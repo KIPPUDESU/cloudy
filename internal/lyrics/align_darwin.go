@@ -29,17 +29,8 @@ func align(to, from []Line) ([]int, int, int) {
 func (lib *lyricsLibrary) align(to, from []Line) ([]int, int, int, bool) {
 	keys := make(map[string]uintptr, len(to))
 	rows := make([]alignRow, 0, len(to)+len(from))
-	for _, lines := range [][]Line{to, from} {
-		for _, line := range lines {
-			key := textKey(line.Text)
-			id := keys[key]
-			if key != "" && id == 0 {
-				id = uintptr(len(keys)) + 1
-				keys[key] = id
-			}
-			rows = append(rows, alignRow{line.At, id})
-		}
-	}
+	rows = appendAlignRows(rows, to, keys)
+	rows = appendAlignRows(rows, from, keys)
 
 	// Rust writes both match counts and the index of each source line's partner.
 	out := make([]int, 2+len(from))
@@ -56,4 +47,18 @@ func (lib *lyricsLibrary) align(to, from []Line) ([]int, int, int, bool) {
 		}
 	}
 	return pair, matched, worded, true
+}
+
+// The same numeric key identifies the same Go-normalized text in every source.
+func appendAlignRows(rows []alignRow, lines []Line, keys map[string]uintptr) []alignRow {
+	for _, line := range lines {
+		key := textKey(line.Text)
+		id := keys[key]
+		if key != "" && id == 0 {
+			id = uintptr(len(keys)) + 1
+			keys[key] = id
+		}
+		rows = append(rows, alignRow{line.At, id})
+	}
+	return rows
 }

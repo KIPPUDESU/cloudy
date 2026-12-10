@@ -4,7 +4,7 @@ use std::{borrow::Cow, sync::LazyLock};
 
 pub(crate) static LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\[([0-9]+),([0-9]+)\]").unwrap());
-static WORD: LazyLock<Regex> =
+pub(crate) static WORD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\(([0-9]+),([0-9]+),[0-9]+\)([^(]*)").unwrap());
 
 pub(crate) struct Line<'a> {

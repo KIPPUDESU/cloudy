@@ -1,4 +1,7 @@
 mod align;
+mod display;
+mod format;
+mod keep;
 mod krc;
 mod krc_file;
 mod lrc;

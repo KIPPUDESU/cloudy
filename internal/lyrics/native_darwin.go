@@ -13,6 +13,9 @@ import (
 type nativeDecode func(*byte, uintptr, *uintptr) *byte
 
 type lyricsLibrary struct {
+	keepText      nativeKeep
+	displayLines  nativeDisplay
+	detectFormat  func(*byte, uintptr) uint32
 	alignLines    nativeAlign
 	decodeYRC     nativeDecode
 	decodeLRC     nativeDecode
@@ -60,6 +63,9 @@ func LoadNativeParser(resources string) error {
 	registerOptional("cloudy_lyrics_unpack_krc_v1", &lib.unpackKRC)
 	registerOptional("cloudy_lyrics_ttml_v1", &lib.decodeTTML)
 	registerOptional("cloudy_lyrics_align_v1", &lib.alignLines)
+	registerOptional("cloudy_lyrics_keep_v1", &lib.keepText)
+	registerOptional("cloudy_lyrics_display_v1", &lib.displayLines)
+	registerOptional("cloudy_lyrics_format_v1", &lib.detectFormat)
 	registerOptional("cloudy_lyrics_spread_v1", &lib.spreadWords)
 	// Readers can hold these function pointers for the life of the app.
 	nativeLyrics.Store(lib)

@@ -22,3 +22,7 @@ func align(to, from []Line) ([]int, int, int) { return alignGo(to, from) }
 func nativeSpread([]Line) bool { return false }
 
 func nativeKRCText(string) (string, bool) { return "", false }
+
+func nativeKeepText(more, from []Line, translations bool) bool   { return false }
+func nativeDisplayPlan(lines, base, notes []Line, mode int) bool { return false }
+func nativeTextFormat(string) textFormat                         { return 0 }

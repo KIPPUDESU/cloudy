@@ -2,7 +2,7 @@ use crate::{lrc, write_header, write_word, yrc::Word};
 use regex::Regex;
 use std::{borrow::Cow, ops::Range, sync::LazyLock};
 
-static WORD_STAMP: LazyLock<Regex> = LazyLock::new(|| lrc::clock_pattern("<", ">"));
+pub(crate) static WORD_STAMP: LazyLock<Regex> = LazyLock::new(|| lrc::clock_pattern("<", ">"));
 
 // Several square timestamps on one physical line share its text and word
 // marks. A word before the first mark starts at the square timestamp.

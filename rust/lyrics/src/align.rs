@@ -4,8 +4,8 @@ use std::{panic, slice};
 // with its Unicode tables, and reserves zero for a line without comparable text.
 #[repr(C)]
 pub struct Row {
-    at: i64,
-    key: usize,
+    pub(crate) at: i64,
+    pub(crate) key: usize,
 }
 
 #[derive(Default)]
@@ -33,7 +33,7 @@ fn closest(
     best
 }
 
-fn align(to: &[Row], from: &[Row], pair: &mut [isize]) -> Option<(isize, isize)> {
+pub(crate) fn align(to: &[Row], from: &[Row], pair: &mut [isize]) -> Option<(isize, isize)> {
     let max_key = to.iter().chain(from).map(|row| row.key).max().unwrap_or(0);
     if max_key > to.len() + from.len() {
         return None;

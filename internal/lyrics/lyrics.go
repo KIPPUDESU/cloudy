@@ -107,12 +107,52 @@ func Build(lrc, translation, yrc string) []Line {
 	if yrc != "" {
 		lines = parseYRC(yrc)
 	}
-	if len(lines) == 0 {
-		for _, l := range parseLRC(lrc) {
-			if l.Text != "" {
-				lines = append(lines, l)
+	mode := buildTimed
+	var notes, base []Line
+	if translation != "" {
+		notes = parseLRC(translation)
+	}
+	if len(lines) == 0 || len(notes) != 0 {
+		plain := parseLRC(lrc)
+		kept := 0
+		for i := range plain {
+			if plain[i].Text != "" {
+				plain[kept] = plain[i]
+				kept++
 			}
 		}
+		plain = plain[:kept]
+		if len(lines) == 0 {
+			mode, lines = buildPlain, plain
+		}
+		if yrc != "" && len(notes) != 0 {
+			base = plain
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	if mode == buildPlain || len(notes) != 0 {
+		if !nativeDisplayPlan(lines, base, notes, mode) {
+			buildDisplayGo(lines, base, notes, mode)
+		}
+	}
+	if mode == buildPlain {
+		spreadLines(lines)
+	}
+	return lines
+}
+
+const (
+	buildPlain = iota
+	buildTimed
+	buildRoman
+)
+
+// buildDisplayGo applies the same plan when the installed library lacks
+// the display operation. An occupied line still takes part in nearest().
+func buildDisplayGo(lines, base, notes []Line, mode int) {
+	if mode == buildPlain {
 		for i := range lines {
 			end := lines[i].At + 6*time.Second
 			if i+1 < len(lines) {
@@ -120,47 +160,48 @@ func Build(lrc, translation, yrc string) []Line {
 			}
 			lines[i].End = end
 		}
-		spreadLines(lines)
 	}
-	// Translations go to the line nearest their time.
-	trans := parseLRC(translation)
-	used := make([]bool, len(trans))
-	for k, t := range trans {
-		if t.Text == "" {
+	var used []bool
+	if len(base) != 0 {
+		used = make([]bool, len(notes))
+	}
+	for k, note := range notes {
+		if note.Text == "" {
 			continue
 		}
-		if best := nearest(lines, t.At); best >= 0 && lines[best].Translation == "" {
-			lines[best].Translation = t.Text
-			used[k] = true
+		i := nearest(lines, note.At)
+		if i < 0 {
+			continue
+		}
+		if mode == buildRoman {
+			if lines[i].Roman == "" {
+				lines[i].Roman = note.Text
+			}
+		} else if lines[i].Translation == "" {
+			lines[i].Translation = note.Text
+			if used != nil {
+				used[k] = true
+			}
 		}
 	}
-	if yrc == "" || len(trans) == 0 {
-		return lines
+	if len(base) == 0 {
+		return
 	}
-	// Word-timed lines can start well off the timed lines a translation
-	// follows, two seconds and more (#221): those left without one take it
-	// through the timed line of the same words.
-	var timed []Line
-	var of []int // the translation of each timed line, or -1
-	for _, l := range parseLRC(lrc) {
-		if l.Text != "" {
-			timed = append(timed, l)
-			of = append(of, -1)
+	// A translation can follow an LRC line several seconds away from the
+	// YRC line. Only still-unused translations can follow this second route.
+	of := make([]int, len(base))
+	for k, note := range notes {
+		if i := nearest(base, note.At); note.Text != "" && i >= 0 && of[i] == 0 {
+			of[i] = k + 1
 		}
 	}
-	for k, t := range trans {
-		if best := nearest(timed, t.At); t.Text != "" && best >= 0 && of[best] < 0 {
-			of[best] = k
-		}
-	}
-	pair, _, _ := align(lines, timed)
+	pair, _, _ := align(lines, base)
 	for i, j := range pair {
-		if k := of[i]; j >= 0 && k >= 0 && !used[k] && lines[j].Translation == "" {
-			lines[j].Translation = trans[k].Text
+		if k := of[i] - 1; j >= 0 && k >= 0 && !used[k] && lines[j].Translation == "" {
+			lines[j].Translation = notes[k].Text
 			used[k] = true
 		}
 	}
-	return lines
 }
 
 // KeepTranslations gives the lines of more, word-timed lyrics from
@@ -169,6 +210,9 @@ func Build(lrc, translation, yrc string) []Line {
 // sources' offset taken off (align), in place of more's own (Kugou's are
 // often a machine's). Without any in from, more keeps its own.
 func KeepTranslations(more, from []Line) []Line {
+	if nativeKeepText(more, from, true) {
+		return more
+	}
 	has := false
 	for _, f := range from {
 		has = has || f.Translation != ""
@@ -184,6 +228,9 @@ func KeepTranslations(more, from []Line) []Line {
 // KeepRoman gives the lines of more the romanizations of from, each to the
 // line paired with it as translations are, where more has none of its own.
 func KeepRoman(more, from []Line) []Line {
+	if nativeKeepText(more, from, false) {
+		return more
+	}
 	return keepPairedText(more, from, false)
 }
 
@@ -207,13 +254,12 @@ func keepPairedText(more, from []Line, translations bool) []Line {
 // AddRoman pairs lines with the romanization roman, an LRC: each of its
 // lines goes to the line nearest its time, as translations do.
 func AddRoman(lines []Line, roman string) []Line {
-	for _, r := range parseLRC(roman) {
-		if r.Text == "" {
-			continue
-		}
-		if best := nearest(lines, r.At); best >= 0 && lines[best].Roman == "" {
-			lines[best].Roman = r.Text
-		}
+	if len(lines) == 0 || roman == "" {
+		return lines
+	}
+	notes := parseLRC(roman)
+	if len(notes) != 0 && !nativeDisplayPlan(lines, nil, notes, buildRoman) {
+		buildDisplayGo(lines, nil, notes, buildRoman)
 	}
 	return lines
 }
@@ -320,21 +366,25 @@ func IsPlain(lines []Line) bool {
 // timed, when they have its times; else plain lines, one for each line of
 // text.
 func FromText(text string) []Line {
-	// All three timed formats need a bracket. Plain files can keep their
-	// original bytes, including CRLF, when we return slices of their lines.
-	if strings.Contains(text, "[") {
-		timed := strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
-		switch {
-		case hasYRC(timed):
-			return parseYRC(timed)
-		case lrcTime.MatchString(timed):
-			if lrcWordTime.MatchString(timed) {
-				return parseWordLRC(timed)
-			}
-			return Build(timed, "", "")
-		}
+	if !strings.Contains(text, "[") {
+		return parsePlain(text)
 	}
-	return parsePlain(text)
+	format := nativeTextFormat(text)
+	if format == 0 {
+		format = detectTextFormatGo(text)
+	}
+	if format == formatPlain {
+		return parsePlain(text)
+	}
+	timed := strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	switch format {
+	case formatYRC:
+		return parseYRC(timed)
+	case formatWordLRC:
+		return parseWordLRC(timed)
+	default:
+		return Build(timed, "", "")
+	}
 }
 
 func parsePlainGo(text string) []Line {

@@ -528,3 +528,37 @@ func TestDownloadOwnLyrics(t *testing.T) {
 		t.Fatalf("saves %q, not the listener's own", got)
 	}
 }
+
+// An uncached SRT export takes the YRC timing and recovers translations from offset LRC lines.
+func TestLyricDownloadAlignedSource(t *testing.T) {
+	if dir := os.Getenv("CLOUDY_TEST_LYRICS_RESOURCES"); dir != "" {
+		if err := lyrics.LoadNativeParser(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldFetch, oldChoose := downloadLyricsOf, chooseLyricPath
+	defer func() { downloadLyricsOf, chooseLyricPath = oldFetch, oldChoose }()
+	const songID = 44551
+	downloadLyricsOf = func(id int64) (netease.LyricTexts, error) {
+		if id != songID {
+			t.Fatalf("requested %d", id)
+		}
+		return netease.LyricTexts{
+			LRC: "[00:01]晚风\n[00:11]归来", Translation: "[00:01]Evening wind\n[00:11]Come home",
+			YRC:   "[3300,750](3300,250,0)晚(3550,500,0)风\n[13300,500](13300,500,0)归来",
+			Roman: "[00:03.30]wan feng\n[00:13.30]gui lai",
+		}, nil
+	}
+	dir := t.TempDir()
+	chooseLyricPath = func(mygo.SaveDialogOptions) (string, error) { return filepath.Join(dir, "song.srt"), nil }
+	request := lyricDownloadRequest{song: netease.Track{ID: songID, Duration: 15500}, translations: true, format: "srt", folder: dir}
+	path, err := request.save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	want := "1\r\n00:00:03,300 --> 00:00:04,050\r\n晚风\r\nEvening wind\r\n\r\n2\r\n00:00:13,300 --> 00:00:13,800\r\n归来\r\nCome home\r\n\r\n"
+	if err != nil || string(got) != want {
+		t.Fatalf("exported %q: %v", got, err)
+	}
+}

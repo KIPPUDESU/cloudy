@@ -112,6 +112,7 @@ jobs:
         run: |
           scripts/build-rust-macos.sh
           CLOUDY_TEST_LYRICS_RESOURCES="$PWD/resources" go test -count=1 ./internal/lyrics
+          CLOUDY_TEST_LYRICS_RESOURCES="$PWD/resources" go test -count=1 ./internal/app -run '^TestLyricDownloadAlignedSource$'
           CLOUDY_TEST_QUEUE_RESOURCES="$PWD/resources" CLOUDY_TEST_AUDIO_RESOURCES="$PWD/resources" go test -count=1 ./internal/player
           CLOUDY_TEST_LIBRARY_RESOURCES="$PWD/resources" go test -count=1 ./internal/local
           CLOUDY_TEST_LIBRARY_RESOURCES="$PWD/resources" go test -count=1 ./internal/player -run 'Test.*LibraryLyric'

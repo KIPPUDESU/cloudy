@@ -62,7 +62,7 @@ func TestRustAlignAnnotations(t *testing.T) {
 	}
 
 	old := *lib
-	old.alignLines = nil
+	old.alignLines, old.keepText = nil, nil
 	nativeLyrics.Store(&old)
 	want := KeepTranslations(input(), from)
 	if want[2].Roman != "existing" || want[1].Roman != from[1].Roman || want[20].Translation != from[20].Translation {
@@ -70,6 +70,7 @@ func TestRustAlignAnnotations(t *testing.T) {
 	}
 
 	counted := *lib
+	counted.keepText = nil // Earlier bundles can align rows and leave text transfer to Go.
 	calls := 0
 	counted.alignLines = func(rows *alignRow, to, from uintptr, out *int) uint8 {
 		calls++
@@ -86,7 +87,7 @@ func TestRustAlignAnnotations(t *testing.T) {
 		t.Fatal("romanization-only transfer")
 	}
 
-	failed := *lib
+	failed := counted
 	failed.alignLines = func(*alignRow, uintptr, uintptr, *int) uint8 { return 0 }
 	nativeLyrics.Store(&failed)
 	if got := KeepTranslations(input(), from); !reflect.DeepEqual(got, want) {
