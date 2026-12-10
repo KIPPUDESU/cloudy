@@ -15,18 +15,29 @@ import (
 
 var nativeLibrarySort atomic.Uintptr
 
-func loadNativeLibrarySort(resources string) error {
+// Each operation has its own symbol, so an older bundle can still supply
+// sorting while the Go scanner handles files.
+func loadNativeLibrary(resources string) error {
 	handle, err := native.OpenLibrary(resources, "libcloudy_library.dylib")
-	if err != nil {
-		nativeLibrarySort.Store(0)
-		return err
+	var sortFn, paths, reuse uintptr
+	if err == nil {
+		sortFn, err = purego.Dlsym(handle, "cloudy_library_sort_v1")
+		paths, _ = purego.Dlsym(handle, "cloudy_library_scan_paths_v1")
+		reuse, _ = purego.Dlsym(handle, "cloudy_library_scan_reuse_v1")
+		if sortFn == 0 && paths == 0 && reuse == 0 {
+			purego.Dlclose(handle)
+		} else {
+			err = nil
+		}
 	}
-	fn, err := purego.Dlsym(handle, "cloudy_library_sort_v1")
-	if err != nil {
-		purego.Dlclose(handle)
-	}
-	nativeLibrarySort.Store(fn)
+	nativeLibrarySort.Store(sortFn)
+	nativeLibraryScanPaths.Store(paths)
+	nativeLibraryScanReuse.Store(reuse)
 	return err
+}
+
+func libraryTimeRepresentable(at time.Time) bool {
+	return at == at.Round(0) && (at.Unix() < 0) == at.Before(time.Unix(0, 0))
 }
 
 const librarySortMinItems = 256
@@ -43,13 +54,12 @@ func tryNativeLibrarySort(items []download.Item) bool {
 	if fn == 0 || len(items) < librarySortMinItems {
 		return false
 	}
-	epoch := time.Unix(0, 0)
 	size := 0
 	for i := range items {
 		at := items[i].At
 		// The Unix seconds of an extreme time.Time can wrap past the
 		// epoch. Such a key, or one with a monotonic clock, needs Go.
-		if at != at.Round(0) || (at.Unix() < 0) != at.Before(epoch) || len(items[i].Path) > math.MaxInt-size {
+		if !libraryTimeRepresentable(at) || len(items[i].Path) > math.MaxInt-size {
 			return false
 		}
 		size += len(items[i].Path)

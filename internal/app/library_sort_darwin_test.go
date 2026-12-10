@@ -19,9 +19,8 @@ func TestRustLibrarySortCatalog(t *testing.T) {
 	if resources == "" {
 		t.Skip("set CLOUDY_TEST_LIBRARY_RESOURCES to the Rust library resources")
 	}
-	previous := nativeLibrarySort.Swap(0)
-	t.Cleanup(func() { nativeLibrarySort.Store(previous) })
-	if err := loadNativeLibrarySort(resources); err != nil {
+	restoreLibrarySymbolsAfterTest(t)
+	if err := loadNativeLibrary(resources); err != nil {
 		t.Fatal(err)
 	}
 	realSort := nativeLibrarySort.Load()
@@ -91,9 +90,9 @@ func TestRustLibrarySortCatalog(t *testing.T) {
 
 // An unusable plan or a timestamp requiring Go comparison leaves all rows available to the fallback.
 func TestLibrarySortFallback(t *testing.T) {
-	previous := nativeLibrarySort.Swap(1)
-	t.Cleanup(func() { nativeLibrarySort.Store(previous) })
-	if err := loadNativeLibrarySort(t.TempDir()); err == nil || nativeLibrarySort.Load() != 0 {
+	restoreLibrarySymbolsAfterTest(t)
+	nativeLibrarySort.Store(1)
+	if err := loadNativeLibrary(t.TempDir()); err == nil || nativeLibrarySort.Load() != 0 {
 		t.Fatal("an empty resources directory must select the Go sorter")
 	}
 	original := librarySortFixture(max(1024, librarySortMinItems+1))

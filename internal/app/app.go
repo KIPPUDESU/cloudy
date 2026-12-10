@@ -528,8 +528,8 @@ func Run() error {
 		if err != nil {
 			log.Printf("Rust libraries: locating resources: %v", err)
 		} else {
-			if err := loadNativeLibrarySort(dir); err != nil {
-				log.Printf("library: using Go sort: %v", err)
+			if err := loadNativeLibrary(dir); err != nil {
+				log.Printf("library: using Go sort and scan: %v", err)
 			}
 			if err := lyrics.LoadNativeParser(dir); err != nil {
 				log.Printf("lyrics: using Go lyrics parser: %v", err)

@@ -1,3 +1,5 @@
+mod scan;
+
 use std::{ops::Range, slice};
 
 #[repr(C)]

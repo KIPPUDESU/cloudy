@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo"
 
 	"netease-music-mygo/internal/download"
-	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -126,58 +125,6 @@ func (a *app) scanLibraryLater() {
 		a.post(func() { finish(items, err) })
 	}()
 	a.redraw()
-}
-
-// scanLibrary reads the songs in dirs and the folders below them. A file the
-// index knows, of the same size and time, is not read again. The first
-// folder that cannot be read is said, the others read all the same.
-func scanLibrary(dirs []string, indexed []download.Item, artDir string, progress func(done, all int)) ([]download.Item, error) {
-	byPath := make(map[string]download.Item, len(indexed))
-	for _, it := range indexed {
-		byPath[downloadPathKey(it.Path)] = it
-	}
-	var paths []string
-	var failed error
-	seen := map[string]bool{}
-	for _, dir := range dirs {
-		found, err := local.Paths(dir)
-		if err != nil {
-			if failed == nil {
-				failed = err
-			}
-			continue
-		}
-		for _, p := range found {
-			if key := downloadPathKey(p); !seen[key] {
-				seen[key] = true
-				paths = append(paths, p)
-			}
-		}
-	}
-	out := make([]download.Item, 0, len(paths))
-	for n, path := range paths {
-		if progress != nil && n%16 == 0 {
-			progress(n, len(paths))
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			continue
-		}
-		if it, ok := byPath[downloadPathKey(path)]; ok && it.Numbered && it.Keyed && it.Grouped && it.Size == info.Size() && it.At.Equal(info.ModTime()) {
-			it.Path = path
-			out = append(out, it)
-			continue
-		}
-		s, err := local.Read(path)
-		if err != nil {
-			continue
-		}
-		out = append(out, download.Item{Track: downloadFileTrack(*s, artDir), Path: path, Size: info.Size(), At: info.ModTime(), Numbered: true, Keyed: true, Grouped: true})
-	}
-	if progress != nil {
-		progress(len(paths), len(paths))
-	}
-	return out, failed
 }
 
 // scanningLibrary reports whether the folders are being read, and how far.
