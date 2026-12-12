@@ -26,20 +26,19 @@ func (a *app) view(c *ui.Context) {
 	a.settings.opaque = a.sysOpaque && !a.settings.IgnoreSystemTransparency
 	t := *c.Theme()
 	a.pal = paletteFor(&t)
+	if accent := a.chosenAccent(); accent != "" {
+		// The color the listener chose: the buttons take it, and the window,
+		// the sidebar and the panes with no glass a breath of it.
+		a.pal = themeAccent(a.pal, accent)
+	}
 	a.motion = a.motionLevel(c)
 	a.followCover()
-	// One color covers the interface, and it is the one that shows: the
-	// cover's when the listener follows it, rather than the color chosen
-	// under it, the desktop's, left mixed in the window and the panes (the
-	// user, 2026-12-09: following the cover, the drawer and the home page
-	// stayed the system's blue whatever played).
-	if cover, ok := a.coverAccent(); ok && a.settings.AccentCover {
-		a.pal.accent = cover
-		a.pal = themeSurfaces(a.pal, cover)
-	} else if accent := a.chosenAccent(); accent != "" {
-		// The color the listener chose: the buttons take it, and the window
-		// and the sidebar a breath of it.
-		a.pal = themeAccent(a.pal, accent)
+	if accent, ok := a.coverAccent(); ok && a.settings.AccentCover {
+		// Following the cover, the buttons take its color, and the ink on
+		// them is chosen for it; the window and the panes keep the color
+		// chosen, not to change with every song (54fd5fa).
+		a.pal.accent = accent
+		a.pal.onAccent = inkOnAccent(accent)
 	}
 	p := a.pal
 	t.Accent, t.AccentText = p.accent, p.onAccent
@@ -108,7 +107,7 @@ func (a *app) view(c *ui.Context) {
 			case a.settings.PowerSaver || !c.Vibrancy() || mainGlass:
 				a.sideColor = side.AnimateColor("tint", a.sidebarColor(), ui.Animation{Duration: 700 * time.Millisecond})
 				side.Background(a.sideColor)
-			case a.chosenAccent() != "" || a.settings.AccentCover:
+			case a.chosenAccent() != "":
 				// The window's material shows through the sidebar, which has
 				// no color of its own: lay the color over it, thin enough
 				// that the material still shows, so the color covers the
@@ -233,7 +232,7 @@ func (a *app) glassPageBackdrop(page ui.Element) {
 	tint := a.pal.bg
 	if g.shown != nil {
 		tint = g.shown.tint
-	} else if a.chosenAccent() != "" || a.settings.AccentCover {
+	} else if a.chosenAccent() != "" {
 		tint = a.pal.accent
 	}
 	light := !a.pal.dark

@@ -29,89 +29,73 @@ func mostOf(img *image.RGBA, box ui.Rect) color.RGBA {
 	return best
 }
 
-// The comments' drawer is a pane of the app, so it takes the color the
-// listener chose for the theme rather than a grey of its own: the color
-// shows on it, in the dark and in the light (the user, 2026-12-08: its
-// background did not follow the theme's color).
-func TestTheCommentsDrawerTakesTheChosenColor(t *testing.T) {
+// near reports whether the pixel is c, give or take a step of rounding.
+func near(px color.RGBA, c ui.Color) bool {
+	d := func(a, b uint8) bool { return int(a)-int(b) <= 1 && int(b)-int(a) <= 1 }
+	return d(px.R, c.R) && d(px.G, c.G) && d(px.B, c.B)
+}
+
+// The panes with no glass take the color chosen, as the window and the
+// sidebar do: the comments' drawer kept its own grey whatever the color.
+func TestPlainPanesTakeTheChosenColor(t *testing.T) {
+	for _, dark := range []bool{true, false} {
+		th := ui.LightTheme()
+		if dark {
+			th = ui.DarkTheme()
+		}
+		grey := paletteFor(th).pane
+		blue := themeAccent(paletteFor(th), "#3D7BD9").pane
+		if blue == grey || int(blue.B)-int(blue.R) < int(grey.B)-int(grey.R)+8 {
+			t.Errorf("dark %v: with the blue chosen the pane is %v, from %v", dark, blue, grey)
+		}
+	}
+}
+
+// The comments' drawer, glass off, is painted in the palette's pane: what
+// TestPlainPanesTakeTheChosenColor colors is what shows.
+func TestTheCommentsDrawerIsThePane(t *testing.T) {
 	a, tt, _ := coverApp(t)
-	// The panes plain, as the owner has them: the drawer's own grey shows
-	// rather than glass.
 	a.settings.GlassPanels, a.settings.LiquidGlass = false, false
 	a.settings.SidebarGlass, a.settings.MainGlass = false, false
 	a.comments = commentState{track: 2, loaded: true, total: 3}
 	a.npComments, a.npPane = true, paneLyrics
 	box := ui.Rect{X: 600, Y: 90, W: 230, H: 420} // in the drawer, past its head
-	plate := func() color.RGBA {
+	tt.SetDark(true)
+	for _, accent := range []string{"", "#3D7BD9", "#E0A526"} {
+		a.settings.Accent = accent
 		tt.Advance(400 * time.Millisecond)
 		tt.Frame()
-		return mostOf(tt.Image(), box)
-	}
-
-	tt.SetDark(true)
-	// The app's own color, as the panes were: the plain grey.
-	if c := plate(); c.R != 0x23 || c.G != 0x23 || c.B != 0x27 {
-		t.Fatalf("the drawer is %v, want the panes' 35,35,39", c)
-	}
-	a.settings.Accent = "#3D7BD9"
-	if c := plate(); int(c.B)-int(c.R) < 15 {
-		t.Errorf("with the blue chosen the drawer is %v: it kept its grey", c)
-	}
-	a.settings.Accent = "#E0A526"
-	if c := plate(); int(c.R)-int(c.B) < 12 {
-		t.Errorf("with the rose chosen the drawer is %v: it kept its grey", c)
-	}
-
-	tt.SetDark(false)
-	a.settings.Accent = "#3D7BD9"
-	if c := plate(); int(c.B)-int(c.R) < 12 || c.R < 0xa0 {
-		t.Errorf("in the light, with the blue chosen, the drawer is %v", c)
+		if c := mostOf(tt.Image(), box); !near(c, a.pal.pane) {
+			t.Errorf("accent %q: the drawer is %v, the pane %v", accent, c, a.pal.pane)
+		}
 	}
 }
 
-// Following the cover, the interface takes its color rather than the one
-// chosen under it: the drawer and the pages kept the desktop's blue while
-// the songs played (the user, 2026-12-09: the color stayed blue rather than
-// changing with the cover, as Now Playing's does).
-func TestFollowingTheCoverTakesItsColorThroughout(t *testing.T) {
+// Following the cover, the buttons take its color, with ink chosen for it,
+// and the window and the panes keep the color chosen: they changed with
+// every song once, which was taken back (54fd5fa).
+func TestFollowingTheCoverLeavesTheSurfaces(t *testing.T) {
 	a, tt, _ := coverApp(t)
-	a.settings.GlassPanels, a.settings.LiquidGlass = false, false
-	a.settings.SidebarGlass, a.settings.MainGlass = false, false
-	// The cover playing of a warm color, and the blue of the desktop still
-	// the color chosen under the one that follows the cover.
 	url := "http://cover/2.jpg"
 	a.pl.Cue([]netease.Track{
 		{ID: 1, Name: "一"},
 		{ID: 2, Name: "二", Album: netease.Album{PicURL: url}},
 	})
 	a.pl.Next()
-	a.art.add(netease.Sized(url, 600)+"#backdrop", &artwork{tint: ui.Hex("#E0A526")})
+	warm := ui.Hex("#E0A526")
+	a.art.add(netease.Sized(url, 600)+"#backdrop", &artwork{tint: warm})
 	a.settings.Accent, a.settings.AccentCover = "#3D7BD9", true
-	a.comments = commentState{track: 2, loaded: true, total: 3}
-	a.npComments, a.npPane = true, paneLyrics
 	tt.SetDark(true)
-	box := ui.Rect{X: 600, Y: 90, W: 230, H: 420} // in the drawer, past its head
-	plate := func() color.RGBA {
-		tt.Advance(400 * time.Millisecond)
-		tt.Frame()
-		return mostOf(tt.Image(), box)
-	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
 
-	if c := plate(); int(c.R)-int(c.B) < 12 {
-		t.Errorf("following the cover, the drawer is %v: it kept the blue chosen", c)
+	chosen := themeAccent(paletteFor(ui.DarkTheme()), "#3D7BD9")
+	cover, ok := a.coverAccent()
+	if !ok || a.pal.accent != cover || a.pal.onAccent != inkOnAccent(cover) {
+		t.Errorf("following the cover: accent %v on %v, want %v on %v", a.pal.accent, a.pal.onAccent, cover, inkOnAccent(cover))
 	}
-	// And the window and the panes took a breath of the same color, which
-	// is what the pages' own ground shows.
-	if bg := a.pal.bg; int(bg.R) <= int(bg.B) {
-		t.Errorf("following the cover, the window is %v: it kept the blue chosen", bg)
-	}
-	if pane := a.pal.pane; int(pane.R) <= int(pane.B) {
-		t.Errorf("following the cover, the panes are %v: they kept the blue chosen", pane)
-	}
-
-	// The color chosen again: the blue covers where the cover's did.
-	a.settings.AccentCover = false
-	if c := plate(); int(c.B)-int(c.R) < 15 {
-		t.Errorf("chosen again, the drawer is %v: it kept the cover's color", c)
+	if a.pal.bg != chosen.bg || a.pal.sidebar != chosen.sidebar || a.pal.pane != chosen.pane {
+		t.Errorf("following the cover, the surfaces changed: bg %v sidebar %v pane %v, want %v %v %v",
+			a.pal.bg, a.pal.sidebar, a.pal.pane, chosen.bg, chosen.sidebar, chosen.pane)
 	}
 }

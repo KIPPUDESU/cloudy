@@ -63,8 +63,7 @@ type palette struct {
 	cardShade ui.Color
 	// pane is a pane with no glass, a drawer's or a menu's: the content's
 	// grey, lifted in the dark and dipped in the light, in the color the
-	// listener chose (the user, 2026-12-08: the comments' drawer kept its
-	// own grey whatever the theme's color).
+	// listener chose (themeAccent).
 	pane ui.Color
 }
 

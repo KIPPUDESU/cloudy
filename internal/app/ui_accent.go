@@ -33,25 +33,15 @@ func themeAccent(p palette, chosen string) palette {
 	c := ui.Hex(chosen)
 	p.accent = accentFor(c, p.dark)
 	p.onAccent = inkOnAccent(p.accent)
-	return themeSurfaces(p, c)
-}
-
-// themeSurfaces lets the window, the sidebar and the panes with no glass take
-// a breath of c, a little more of it on the sidebar: the color that shows on
-// them, which is the one chosen, or the cover playing when the accent follows
-// it (the user, 2026-12-09: following the cover, the drawer and the home page
-// stayed the blue of the desktop's accent).
-func themeSurfaces(p palette, c ui.Color) palette {
 	bg, side := float32(0.2), float32(0.26)
 	if p.dark {
 		bg, side = 0.14, 0.18
 	}
 	p.bg = p.bg.Mix(c, bg)
 	p.sidebar = p.sidebar.Mix(c, side)
-	// The panes with no glass take it as the sidebar does, a touch more than
-	// the window: a drawer or a menu is a surface of its own over the page,
-	// and the color shows on it (the user, 2026-12-08: the comments' drawer
-	// kept its own grey whatever the color chosen).
+	// The panes with no glass, a drawer's or a menu's, take it as the
+	// sidebar does: a surface of its own over the page, which kept its own
+	// grey whatever the color chosen.
 	p.pane = p.pane.Mix(c, side)
 	return p
 }
