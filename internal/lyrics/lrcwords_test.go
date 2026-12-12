@@ -63,3 +63,62 @@ func TestWordLRCBilingualSameTime(t *testing.T) {
 		t.Errorf("Index at 105s = %d, want 0 (original line)", idx)
 	}
 }
+
+// The word-timed line is the line, the other its translation, whichever
+// comes first; a first word sung ahead of the bracket's time still pairs.
+func TestWordLRCBilingualOrder(t *testing.T) {
+	text := "[00:10.00]译文在前\n" +
+		"[00:10.00]<00:09.80>原<00:10.40>文<00:11.00>\n" +
+		"[00:12.00]第二句\n" +
+		"[00:12.00]<00:12.00>二<00:12.50>句<00:13.00>\n"
+	lines := FromText(text)
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines: %+v", len(lines), lines)
+	}
+	if l := lines[0]; l.Text != "原文" || l.Translation != "译文在前" || !l.Timed || len(l.Words) != 2 || l.At != 9800*time.Millisecond {
+		t.Errorf("line 0: %+v", l)
+	}
+	if l := lines[1]; l.Text != "二句" || l.Translation != "第二句" {
+		t.Errorf("line 1: %+v", l)
+	}
+}
+
+// Japanese, how it reads, and Chinese, at one time: all three in one line.
+func TestLRCThreeAtOnce(t *testing.T) {
+	lines := FromText("[00:01.00]君の名は\n[00:01.00]kimi no na wa\n[00:01.00]你的名字\n" +
+		"[00:05.00]夢\n[00:05.00]yume\n[00:05.00]梦\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines: %+v", len(lines), lines)
+	}
+	if l := lines[0]; l.Text != "君の名は" || l.Roman != "kimi no na wa" || l.Translation != "你的名字" {
+		t.Errorf("line 0: %+v", l)
+	}
+	if Index(lines, 2*time.Second) != 0 {
+		t.Errorf("Index at 2s = %d", Index(lines, 2*time.Second))
+	}
+}
+
+// A duet's two voices at once, in a file of one language, stay two lines.
+func TestLRCDuetStays(t *testing.T) {
+	lines := FromText("[00:01.00]第一句\n[00:03.00]第二句\n[00:05.00]男：我在这里\n[00:05.00]女：我也在这里\n[00:07.00]第四句\n")
+	if len(lines) != 5 {
+		t.Fatalf("got %d lines: %+v", len(lines), lines)
+	}
+	for _, l := range lines {
+		if l.Translation != "" {
+			t.Errorf("translation made up: %+v", l)
+		}
+	}
+}
+
+// NetEase's lyrics keep their lines as they come: its translation is its
+// own (tlyric).
+func TestBuildKeepsSameTimeLines(t *testing.T) {
+	lines := Build("[00:01.00]一\n[00:01.00]二\n[00:03.00]三\n", "[00:01.00]one\n", "")
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines: %+v", len(lines), lines)
+	}
+	if lines[0].Translation != "one" && lines[1].Translation != "one" {
+		t.Errorf("translation lost: %+v", lines)
+	}
+}
