@@ -121,14 +121,32 @@ func (a *app) watchQuiet() {
 
 // releaseHidden lets go of what a hidden window has no use for, then gives
 // the memory back: hidden to the tray, the covers asked for least recently
-// beyond hiddenArtLimit too, as it may stay hidden for hours.
+// beyond hiddenArtLimit too, and what the window drew (releaseViews), as it
+// may stay hidden for hours. Minimized, it keeps them: it is often back
+// soon.
 func (a *app) releaseHidden(tray bool) {
 	if tray {
 		a.art.setHidden(true)
+		a.releaseViews()
 	}
 	a.trimPageCaches()
 	a.trimAutoCache()
 	a.releaseAfter(hiddenDelay, 0)
+}
+
+// releaseViews lets go of what the window drew, each of it drawn again for
+// what it shows when it is back: the backdrop Now Playing paints, the
+// record's label and spectrogram, the window a theme change keeps for its
+// reveal, and the gallery's previews, a megabyte each.
+func (a *app) releaseViews() {
+	a.backdropCache = backdropCache{}
+	a.an.drop()
+	if r := a.reveal; r != nil && !r.applied.IsZero() {
+		// The theme changed already: the reveal of a window out of sight
+		// is over. One not yet applied stays, to apply it.
+		a.reveal, r.old = nil, nil
+	}
+	clear(a.pageGallery.thumbs)
 }
 
 // hiddenArtLimit is how many bytes of covers the cache keeps while the

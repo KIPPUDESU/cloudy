@@ -186,3 +186,28 @@ func TestCaptionsOnTheirWay(t *testing.T) {
 		t.Errorf("written down whole: %q", tt.Texts())
 	}
 }
+
+// Kept for a while after nothing asks for it, the model goes on its own: it
+// is a gigabyte held for nothing, and loaded again it takes a few seconds.
+// One wanted for a transcription stops the waiting.
+func TestCaptionModelLetGoWhenNothingAsks(t *testing.T) {
+	a := captionsTestApp(t, true)
+	cs := &a.captions
+	// Nothing to write down yet, its episode's transcript loading.
+	a.syncCaptions()
+	if cs.idle == nil {
+		t.Fatal("the model is kept with no timer letting it go")
+	}
+	a.wantCaptionModel()
+	if cs.idle != nil {
+		t.Fatal("the model's timer kept past one wanted")
+	}
+	a.keepCaptionModel()
+	if cs.idle == nil {
+		t.Fatal("the model's timer not started again")
+	}
+	a.stopCaptions()
+	if cs.idle != nil {
+		t.Fatal("the model's timer kept after it was stopped")
+	}
+}

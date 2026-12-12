@@ -164,6 +164,13 @@ type anLabel struct {
 // anGramW is how many columns the spectrogram keeps.
 const anGramW = 220
 
+// drop lets go of the canvases the card drew with: hidden, it holds them for
+// nothing, and each is drawn again for what it shows then.
+func (v *anView) drop() {
+	v.labels = [2]anLabel{}
+	v.gram, v.front, v.gramAt = [2]*ui.Canvas{}, 0, time.Time{}
+}
+
 // A new song's record comes out of its sleeve: it waits anOutWait, the
 // sleeve coming in, then slides out in anOut, from anTuck further left,
 // where the cover hides it whole.
