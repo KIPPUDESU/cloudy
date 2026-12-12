@@ -212,6 +212,7 @@ type shaper struct {
 	delayAt         int
 	orbit           *orbit
 	virtual         *virtualizer
+	nativeFilters   bool // the current block has already passed the EQ filters
 }
 
 func newShaper(d audio.Decoder, fx *atomic.Pointer[Effects], glide *atomic.Bool) *shaper {
@@ -312,6 +313,21 @@ func (s *shaper) Read(dst []float32) (int, error) {
 		return n, err
 	}
 	s.follow(*e)
+	// The native block path is valid while tuning is stable. It leaves all
+	// later effects in Go and keeps the filter history in the same layout.
+	s.nativeFilters = false
+	usable := n &^ 1
+	if s.glideLeft == 0 && usable >= 2 {
+		for i := 0; i < usable; i++ {
+			dst[i] *= float32(s.pre)
+		}
+		s.nativeFilters = s.nativeFilterBlock(dst[:usable])
+		if !s.nativeFilters {
+			for i := 0; i < usable; i++ {
+				dst[i] /= float32(s.pre)
+			}
+		}
+	}
 	for i := 0; i+1 < n; i += 2 {
 		if s.glideLeft > 0 {
 			if s.glideLeft%glideStep == 0 {
@@ -324,14 +340,20 @@ func (s *shaper) Read(dst []float32) (int, error) {
 		}
 		dst[i], dst[i+1] = s.sample(float64(dst[i]), float64(dst[i+1]))
 	}
+	s.nativeFilters = false
 	return n, err
 }
 
 // sample shapes one frame.
 func (s *shaper) sample(l, r float64) (float32, float32) {
 	e := &s.applied
-	l, r = l*s.pre, r*s.pre
+	if !s.nativeFilters {
+		l, r = l*s.pre, r*s.pre
+	}
 	for k := range s.filters {
+		if s.nativeFilters {
+			break
+		}
 		f := &s.filters[k]
 		if *f == flat {
 			continue

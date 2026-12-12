@@ -1,11 +1,14 @@
 mod analysis;
 mod chroma;
 mod edge;
+mod eq;
 mod fft;
+mod gain;
 mod kweight;
 mod resample;
 mod spectrum;
 mod stretch;
+mod waveform;
 
 use std::slice;
 

@@ -509,7 +509,7 @@ func (p *Player) arm(at, d time.Duration, join *shape) {
 	if dk == nil {
 		return
 	}
-	m := deckMix{from: dk.frame(at), n: dk.frames(d), gain: powerOut, speed: 1}
+	m := deckMix{from: dk.frame(at), n: dk.frames(d), gain: powerOut, gainKind: 1, speed: 1}
 	if join != nil {
 		// Slid to its speed by the join's start, at heard.
 		m.speed, m.glide = join.stretch, dk.frames(join.slid())
@@ -517,8 +517,10 @@ func (p *Player) arm(at, d time.Duration, join *shape) {
 	if join != nil && join.stems {
 		// The stems hand over; the deck plays whole to the join's end.
 		m.gain = stemsOut
+		m.gainKind = 0
 	} else if join != nil {
 		m.gain = joinOut(join.together)
+		m.gainKind = 0
 		m.tones, _ = joinTones(*join)
 		if join.echo {
 			m.repeat = throwRepeat(bentBeat(join))
@@ -539,11 +541,13 @@ func bentBeat(j *shape) time.Duration {
 // comeIn shapes the deck of a track coming in from frame from, over n, as
 // the join of the crossing says, or in power.
 func (dk *deck) comeIn(from, n int64, join *shape) {
-	m := deckMix{from: from, n: n, gain: powerIn, speed: 1}
+	m := deckMix{from: from, n: n, gain: powerIn, gainKind: 2, speed: 1}
 	if join != nil && join.stems {
 		m.gain = stemsIn
+		m.gainKind = 0
 	} else if join != nil {
 		m.gain = joinIn(join.together)
+		m.gainKind = 0
 		_, m.tones = joinTones(*join)
 	}
 	dk.join(m)

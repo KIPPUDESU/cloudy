@@ -36,12 +36,13 @@ type deck struct {
 // played at speed from frame from on, slid there over the glide frames
 // before it.
 type deckMix struct {
-	from, n int64
-	gain    func(float64) float64
-	tones   [3]toneCurve
-	repeat  time.Duration
-	speed   float64
-	glide   int64
+	from, n  int64
+	gain     func(float64) float64
+	gainKind int // 1 power-out, 2 power-in, 0 custom
+	tones    [3]toneCurve
+	repeat   time.Duration
+	speed    float64
+	glide    int64
 }
 
 // A curve is a value over the frames of a track: f at the share of the way
@@ -49,6 +50,7 @@ type deckMix struct {
 type curve struct {
 	from, n int64
 	f       func(u float64) float64
+	kind    int
 }
 
 func (c *curve) at(frame int64) float64 {
@@ -93,7 +95,7 @@ func (d *deck) join(m deckMix) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	from := max(m.from, d.pos)
-	d.env = &curve{from: from, n: m.n, f: m.gain}
+	d.env = &curve{from: from, n: m.n, f: m.gain, kind: m.gainKind}
 	d.tone = nil
 	if m.tones[0] != nil || m.tones[1] != nil || m.tones[2] != nil {
 		d.tone = newTone(d.rate, from, m.n, m.tones)
@@ -144,10 +146,20 @@ func (d *deck) Read(dst []float32) (int, error) {
 		d.pre = append(d.pre[:0], dst[:2*frames]...)
 	}
 	if env := d.env; env != nil {
-		for i := range frames {
-			g := float32(env.at(d.pos + int64(i)))
-			dst[2*i] *= g
-			dst[2*i+1] *= g
+		if env.kind == 1 || env.kind == 2 {
+			if !nativeGainBlock(dst[:2*frames], env.from, env.n, d.pos, env.kind) {
+				for i := range frames {
+					g := float32(env.at(d.pos + int64(i)))
+					dst[2*i] *= g
+					dst[2*i+1] *= g
+				}
+			}
+		} else {
+			for i := range frames {
+				g := float32(env.at(d.pos + int64(i)))
+				dst[2*i] *= g
+				dst[2*i+1] *= g
+			}
 		}
 	}
 	if echo {

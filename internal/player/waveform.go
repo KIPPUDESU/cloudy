@@ -124,19 +124,19 @@ func measureWave(ctx context.Context, dec audio.Decoder, durationMs int64, w *wa
 	per := total / WaveBuckets
 	buf := make([]float32, 8192*ch)
 	var frame float64
-	var sum float64
+	var energy waveEnergy
 	var n int
 	bucket := 0
 	finish := func() {
 		v := float32(0)
 		if n > 0 {
-			v = float32(math.Sqrt(sum / float64(n)))
+			v = float32(math.Sqrt(energy.sum / float64(n)))
 		}
 		w.mu.Lock()
 		w.v[bucket] = v
 		w.filled = bucket + 1
 		w.mu.Unlock()
-		sum, n = 0, 0
+		energy.sum, n = 0, 0
 		bucket++
 	}
 	for reads := 0; ; reads++ {
@@ -144,16 +144,23 @@ func measureWave(ctx context.Context, dec audio.Decoder, durationMs int64, w *wa
 			return
 		}
 		k, err := dec.Read(buf)
-		for i := 0; i+ch <= k; i += ch {
-			var m float32
-			for c := range ch {
-				m += buf[i+c]
+		for i := 0; i+ch <= k; {
+			frames := (k - i) / ch
+			if bucket < WaveBuckets-1 {
+				remaining := int(math.Ceil(per*float64(bucket+1) - frame))
+				if remaining < frames {
+					frames = remaining
+				}
 			}
-			m /= float32(ch)
-			sum += float64(m * m)
-			n++
-			frame++
-			if frame >= per*float64(bucket+1) && bucket < WaveBuckets-1 {
+			if frames <= 0 {
+				finish()
+				continue
+			}
+			energy.add(buf[i:i+frames*ch], ch)
+			n += frames
+			frame += float64(frames)
+			i += frames * ch
+			if bucket < WaveBuckets-1 && frame >= per*float64(bucket+1) {
 				finish()
 			}
 		}
