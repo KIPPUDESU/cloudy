@@ -228,6 +228,9 @@ func eapiEncrypt(path string, data any) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if encrypted, ok := nativeEAPIEncrypt(path, text); ok {
+		return encrypted, nil
+	}
 	digest := md5.Sum([]byte("nobody" + path + "use" + string(text) + "md5forencrypt"))
 	plain := []byte(path + "-36cd479b6b5-" + string(text) + "-36cd479b6b5-" + hex.EncodeToString(digest[:]))
 	block, err := aes.NewCipher([]byte(eapiKey))

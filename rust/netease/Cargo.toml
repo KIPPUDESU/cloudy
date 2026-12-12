@@ -1,0 +1,15 @@
+[package]
+name = "cloudy-netease"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+aes = "0.8.4"
+md-5 = "0.10.6"
+hex = "0.4.3"
+
