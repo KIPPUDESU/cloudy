@@ -66,6 +66,7 @@ func trimMap[K comparable, V any](m map[K]V, limit int, seen func(K) time.Time, 
 // those loading, the liked songs, the signed-in user's page and the
 // playlist being selected in.
 func (a *app) trimPageCaches() {
+	a.trimPageThumbs()
 	seen := func(page pageKind) func(int64) time.Time {
 		return func(id int64) time.Time { return a.pageSeen[pageKey(page, id)] }
 	}
