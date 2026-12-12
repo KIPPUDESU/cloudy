@@ -7,70 +7,51 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The pictures' previews kept are bounded, the ones asked for last staying,
-// and hidden they go: each is a megabyte, as it is and blurred, and the
-// gallery may be browsed for hours.
+// Hidden to the tray, the window lets go of what it drew: the gallery's
+// previews, the record's canvases, Now Playing's backdrop and a theme
+// change's old window, which held hundreds of megabytes for hours.
+// Minimized, it keeps them, being often back soon.
 func TestReleaseViewsDropsWhatTheWindowDrew(t *testing.T) {
 	a := newTestApp()
-	g := &a.pageGallery
-	g.thumbs, g.thumbSeen = map[string]*pageThumb{}, map[string]time.Time{}
-	now := time.Now()
-	for i := range maxPageThumbs + 8 {
-		path := "/pictures/" + string(rune('a'+i))
-		g.thumbs[path] = &pageThumb{w: 480, h: 270}
-		g.thumbSeen[path] = now.Add(time.Duration(i) * time.Second)
-	}
-	a.trimPageCaches()
-	if n := len(g.thumbs); n > maxPageThumbs {
-		t.Fatalf("kept %d previews, want at most %d", n, maxPageThumbs)
-	}
-	last := "/pictures/" + string(rune('a'+maxPageThumbs+7))
-	if g.thumbs[last] == nil {
-		t.Fatal("the preview asked for last went")
-	}
-	if g.thumbSeen[last].IsZero() {
-		t.Fatal("the preview kept lost its age")
-	}
-	for path := range g.thumbSeen {
-		if g.thumbs[path] == nil {
-			t.Errorf("the age of %s kept after it went", path)
-		}
-	}
-	// Asked for again, a preview is young again and stays: the trim counts
-	// by when it was asked for last.
-	asked := "/pictures/a"
-	g.thumbs[asked] = &pageThumb{w: 480, h: 270}
-	g.thumbSeen[asked] = now.Add(time.Hour)
-	a.trimPageCaches()
-	if g.thumbs[asked] == nil || len(g.thumbs) > maxPageThumbs {
-		t.Fatalf("the preview asked for again went: %d kept", len(g.thumbs))
-	}
-
-	// Hidden, all of them go, and the card's canvases with it.
+	a.pageGallery.thumbs = map[string]*pageThumb{"/pictures/a": {w: 480, h: 270}}
 	a.an.labels[0].canvas = &ui.Canvas{}
 	a.an.gram[0], a.an.gram[1] = &ui.Canvas{}, &ui.Canvas{}
-	a.an.front, a.an.gramAt = 1, now
+	a.an.front, a.an.gramAt = 1, time.Now()
 	a.backdropCache.canvas = &ui.Canvas{}
-	a.releaseHidden()
-	if len(g.thumbs) != 0 || len(g.thumbSeen) != 0 {
-		t.Errorf("hidden: %d previews kept, %d ages", len(g.thumbs), len(g.thumbSeen))
+	a.releaseHidden(false)
+	if len(a.pageGallery.thumbs) != 1 || a.backdropCache.canvas == nil || a.an.gram[0] == nil {
+		t.Fatal("minimized: what the window drew went")
 	}
-	if a.backdropCache.canvas != nil || a.backdropCache.before != nil {
+
+	a.releaseHidden(true)
+	if len(a.pageGallery.thumbs) != 0 {
+		t.Errorf("hidden: %d previews kept", len(a.pageGallery.thumbs))
+	}
+	if a.pageGallery.thumbs == nil {
+		t.Error("hidden: the previews' map went, which a preview loading writes to")
+	}
+	if a.backdropCache.canvas != nil {
 		t.Error("hidden: the backdrop Now Playing paints was kept")
 	}
-	for i, label := range a.an.labels {
-		if label.canvas != nil {
-			t.Errorf("hidden: the label %d of the record was kept", i)
-		}
+	if a.an.labels[0].canvas != nil || a.an.gram[0] != nil || a.an.gram[1] != nil || a.an.front != 0 || !a.an.gramAt.IsZero() {
+		t.Error("hidden: the record's canvases were kept")
 	}
-	if a.an.gram[0] != nil || a.an.gram[1] != nil || a.an.front != 0 || !a.an.gramAt.IsZero() {
-		t.Error("hidden: the spectrogram was kept")
+}
+
+// A theme change applied already ends with the window out of sight; one
+// not yet applied stays, or the theme would never change.
+func TestReleaseViewsEndsOnlyAnAppliedReveal(t *testing.T) {
+	a := newTestApp()
+	a.reveal = &themeReveal{a: a, old: &ui.Canvas{}, applied: time.Now()}
+	a.releaseHidden(true)
+	if a.reveal != nil {
+		t.Fatal("hidden: the applied reveal and its old window were kept")
 	}
-	// Nor a theme change's window as it was, past the reveal.
-	a.reveal = &themeReveal{a: a, old: &ui.Canvas{}}
-	a.releaseHidden()
-	if a.reveal == nil || a.reveal.old != nil {
-		t.Fatal("hidden: the window as it was kept for the reveal")
+	pending := &themeReveal{a: a}
+	a.reveal = pending
+	a.releaseHidden(true)
+	if a.reveal != pending {
+		t.Fatal("hidden: the reveal not yet applied went, and its theme with it")
 	}
 	a.reveal = nil
 }

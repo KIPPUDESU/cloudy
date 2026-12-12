@@ -42,7 +42,6 @@ type pageGallery struct {
 	gpuAt     time.Time
 	thumbs    map[string]*pageThumb
 	thumbBusy map[string]bool
-	thumbSeen map[string]time.Time // when each preview was last asked for (trimPageThumbs)
 }
 
 // pageThumb is a picture of the gallery small, as it is and blurred.
@@ -78,19 +77,13 @@ func (a *app) pageImages() []pageImageItem {
 func (a *app) pageThumbOf(path string) *pageThumb {
 	g := &a.pageGallery
 	if t := g.thumbs[path]; t != nil {
-		// Asked for again: the previews kept count their age by it.
-		if g.thumbSeen == nil {
-			g.thumbSeen = map[string]time.Time{}
-		}
-		g.thumbSeen[path] = time.Now()
-		a.trimPageThumbs()
 		return t
 	}
 	if g.thumbBusy[path] || a.win == nil {
 		return nil
 	}
 	if g.thumbBusy == nil {
-		g.thumbBusy, g.thumbs, g.thumbSeen = map[string]bool{}, map[string]*pageThumb{}, map[string]time.Time{}
+		g.thumbBusy, g.thumbs = map[string]bool{}, map[string]*pageThumb{}
 	}
 	g.thumbBusy[path] = true
 	go func() {
@@ -98,8 +91,6 @@ func (a *app) pageThumbOf(path string) *pageThumb {
 		a.post(func() {
 			delete(g.thumbBusy, path)
 			g.thumbs[path] = t
-			g.thumbSeen[path] = time.Now()
-			a.trimPageThumbs()
 		})
 	}()
 	return nil

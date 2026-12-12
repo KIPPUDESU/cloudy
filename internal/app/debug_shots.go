@@ -271,7 +271,7 @@ func init() {
 				memMark := func(s string) {
 					var m runtime.MemStats
 					runtime.ReadMemStats(&m)
-					println("mem", time.Now().Format("15:04:05"), s, "inuse", m.HeapInuse>>20, "idle", m.HeapIdle>>20, "released", m.HeapReleased>>20, "sys", m.Sys>>20, "gc", m.NumGC, "ws", workingSet()>>20)
+					println("mem", time.Now().Format("15:04:05"), s, "inuse", m.HeapInuse>>20, "idle", m.HeapIdle>>20, "released", m.HeapReleased>>20, "sys", m.Sys>>20, "gc", m.NumGC)
 				}
 				for range 80 {
 					var playing bool

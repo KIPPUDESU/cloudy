@@ -81,18 +81,6 @@ func (n *preload) discard() {
 	}()
 }
 
-// DropPreload lets go of the next song loaded ahead, and of the covers and
-// the lyrics read for it: of no use while nothing plays, or with the window
-// out of sight, and loaded again as this one nears its end.
-func (p *Player) DropPreload() {
-	p.post(func() {
-		if n := p.pre; n != nil {
-			p.pre = nil
-			n.discard()
-		}
-	})
-}
-
 // startPreload loads the track at order[at] for what follows.
 func (p *Player) startPreload(at int) {
 	t := p.queue[p.order[at]]

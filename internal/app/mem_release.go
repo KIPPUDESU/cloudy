@@ -100,16 +100,10 @@ func (a *app) releaseDue() {
 }
 
 // quietCheck gives back the memory piled up, unused, when quietEvery
-// finds quietWorth of it quietGap after it last went back. Waiting on a window
-// that is out of sight, it gives back the pages it last touched too: nothing
-// needs them until it comes back.
+// finds quietWorth of it quietGap after it last went back.
 func (a *app) quietCheck() {
 	m := &a.mem
 	if m.pending || a.npMoving() || time.Since(m.last) < quietGap || reclaimable() < quietWorth {
-		if a.win == nil || a.win.IsVisible() || a.npMoving() {
-			return
-		}
-		go trimWorkingSet()
 		return
 	}
 	a.freeOSMemory()
@@ -125,46 +119,42 @@ func (a *app) watchQuiet() {
 	}()
 }
 
-// releaseHidden lets go of what a window out of sight has no use for, then
-// gives the memory back: hidden to the tray, or in the task bar, the window
-// shows nothing until it comes back, and a cover brought back is read from
-// the disk, not downloaded (the user, 2026-12-08: hidden, it held hundreds of
-// megabytes).
-func (a *app) releaseHidden() {
-	a.releaseViews(false)
-	a.art.setHidden(true)
+// releaseHidden lets go of what a hidden window has no use for, then gives
+// the memory back: hidden to the tray, the covers asked for least recently
+// beyond hiddenArtLimit too, and what the window drew (releaseViews), as it
+// may stay hidden for hours. Minimized, it keeps them: it is often back
+// soon.
+func (a *app) releaseHidden(tray bool) {
+	if tray {
+		a.art.setHidden(true)
+		a.releaseViews()
+	}
 	a.trimPageCaches()
 	a.trimAutoCache()
 	a.releaseAfter(hiddenDelay, 0)
 }
 
-// releaseViews lets go of what the window drew, each of it built again for
-// what it shows then: the backdrop Now Playing paints, the record's label and
-// its spectrogram, the window a theme change kept to reveal the new one
-// under, and the gallery's previews. With nothing playing on screen, the next
-// song preloaded goes too.
-func (a *app) releaseViews(preload bool) {
-	if a.backdropCache.canvas != nil || a.backdropCache.before != nil {
-		a.backdropCache = backdropCache{}
-	}
+// releaseViews lets go of what the window drew, each of it drawn again for
+// what it shows when it is back: the backdrop Now Playing paints, the
+// record's label and spectrogram, the window a theme change keeps for its
+// reveal, and the gallery's previews, a megabyte each.
+func (a *app) releaseViews() {
+	a.backdropCache = backdropCache{}
 	a.an.drop()
-	if r := a.reveal; r != nil {
-		// The window as it was, kept for the reveal: painted again, for a
-		// window that shows again.
-		r.old = nil
+	if r := a.reveal; r != nil && !r.applied.IsZero() {
+		// The theme changed already: the reveal of a window out of sight
+		// is over. One not yet applied stays, to apply it.
+		a.reveal, r.old = nil, nil
 	}
-	a.dropPageThumbs()
-	if preload {
-		a.pl.DropPreload()
-	}
+	clear(a.pageGallery.thumbs)
 }
 
 // hiddenArtLimit is how many bytes of covers the cache keeps while the
-// window is hidden, to the tray or the task bar.
+// window is hidden to the tray.
 const hiddenArtLimit = 8 << 20
 
-// setHidden keeps the budget of a hidden window in effect even for covers
-// that finish loading after the window has gone away.
+// setHidden keeps the tray budget in effect even for covers that finish
+// loading after the window has gone away.
 func (c *artCache) setHidden(hidden bool) {
 	c.limit = artLimit
 	if hidden {
@@ -183,13 +173,7 @@ func (a *app) freeOSMemory() {
 	a.mem.count++
 	// Off the main thread: collecting takes a few milliseconds that the
 	// window's frames need not wait for.
-	go func() {
-		debug.FreeOSMemory()
-		// The pages it left, back to the system too: the app goes on
-		// charged for what it has touched, and the large window has touched
-		// most of it.
-		trimWorkingSet()
-	}()
+	go debug.FreeOSMemory()
 }
 
 // reclaimable is how many bytes of the heap a collection would free and

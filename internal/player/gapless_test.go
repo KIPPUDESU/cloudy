@@ -91,29 +91,6 @@ func TestGaplessStalePreloadDropped(t *testing.T) {
 	}
 }
 
-// Dropped ahead of time, the next song is let go of and loaded again as this
-// one ends: paused, or with nothing on screen, it is held for nothing.
-func TestDropPreloadLoadsAgain(t *testing.T) {
-	p, ch := gaplessPlayer(t)
-	p.nearEnd(10 * time.Second)
-	waitPreload(t, p, ch)
-	p.DropPreload()
-	select {
-	case fn := <-ch:
-		fn()
-	case <-time.After(3 * time.Second):
-		t.Fatal("the drop did not run")
-	}
-	if p.pre != nil {
-		t.Fatal("the preload was kept")
-	}
-	// Playing on, it is loaded again.
-	p.nearEnd(10 * time.Second)
-	if p.pre == nil {
-		t.Fatal("the preload was not loaded again")
-	}
-}
-
 // With crossfade on, the next song starts silent and rises while the one
 // ending fades out under it.
 func TestCrossfadeOverlaps(t *testing.T) {

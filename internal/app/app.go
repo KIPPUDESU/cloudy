@@ -72,11 +72,6 @@ type app struct {
 	pl    *player.Player
 	pal   palette
 
-	// mainView is the view the main window shows: a.view, taken once, so
-	// that the window can be made again from anywhere without the view
-	// reaching back into the app's own initialization (mainWindow).
-	mainView func(*ui.Context)
-
 	trayPopup trayPopupWindow // Windows' independent, short-lived tray menu
 	// trayPopupGlass is whether it is glass, over trayBackdrop, the desktop
 	// under it; trayPopupDone stops watching for a press outside it, and
@@ -407,27 +402,16 @@ type app struct {
 }
 
 // post runs fn on the main thread and redraws both windows. Without a
-// window, as in tests, it drops fn. Closed by the small window, the large
-// one is not there to dispatch through, so the small one's does it until
-// the large one is made again; with neither, fn runs on the main thread
-// all the same, to keep the player's changes coming while nothing shows
-// them.
+// window, as in tests, it drops fn.
 func (a *app) post(fn func()) {
-	run := func() {
+	if a.win == nil {
+		return
+	}
+	a.win.Update(func() {
 		fn()
 		a.syncThumbs()
 		a.redraw()
-	}
-	switch {
-	case a.win != nil:
-		a.win.Update(run)
-	case a.miniWin != nil:
-		a.miniWin.Update(run)
-	case a.morph.win != nil:
-		a.morph.win.Update(run)
-	case a.ready():
-		mygo.RunOnMain(run)
-	}
+	})
 }
 
 // postQuiet returns a post that runs fn on the main thread but redraws
@@ -436,15 +420,6 @@ func (a *app) post(fn func()) {
 func (a *app) postQuiet(shown func() bool) func(func()) {
 	return func(fn func()) {
 		if a.win == nil {
-			if !a.ready() {
-				return
-			}
-			mygo.RunOnMain(func() {
-				fn()
-				if shown() {
-					a.redraw()
-				}
-			})
 			return
 		}
 		mygo.RunOnMain(func() {
@@ -481,184 +456,10 @@ func (a *app) redraw() {
 // shotHook, when set, drives the app to check its design.
 var shotHook func(a *app)
 
-// mainWindowPlace is where the main window was, and how, when it was
-// closed: the window that replaces it goes back there rather than to where
-// it starts.
-type mainWindowPlace struct {
-	bounds    mygo.Rectangle
-	maximized bool
-	at        time.Time
-}
-
-// mainWindowAt remembers where the main window was, and how it was, while
-// it is closed: the window that replaces it is put back there, rather than
-// at the size it starts at.
-var mainWindowAt mainWindowPlace
-
-// keepsMainWindowFor is how long that is remembered: a place from long
-// enough ago is where the listener was not.
-const keepsMainWindowFor = time.Minute
-
-// openMain makes the main window, as it starts: hidden to the tray, started
-// at login, or shown otherwise.
-func (a *app) openMain(startHidden bool) {
-	a.makeMain()
-	if !startHidden {
-		a.win.Show()
-	}
-}
-
-// makeMain makes the main window, hidden.
-func (a *app) makeMain() {
-	at := mainWindowAt
-	a.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:         mygo.App.Name(),
-		Width:         1180,
-		Height:        780,
-		MinWidth:      880,
-		MinHeight:     580,
-		StateKey:      "main",
-		TitleBarStyle: mygo.TitleBarHidden,
-		// As tall as the edge over a page (Linux, Windows).
-		TitleBarHeight: buttonsHeight,
-		// Inset from the corner, within the sidebar, as macOS 26's
-		// apps with a sidebar place them.
-		TrafficLightPosition: &mygo.Point{X: 20, Y: 20},
-		Vibrancy:             a.windowMaterial,
-		BackgroundColor:      "light-dark(#ffffff, #141416)",
-		Content:              ui.View(a.mainView),
-		Hidden:               true,
-	})
-	mainWindowAt = mainWindowPlace{}
-	a.wireMain()
-	// Where it was a minute ago at most, as the small window took the
-	// listener's place: back there rather than where it starts.
-	if at.at.IsZero() || time.Since(at.at) > keepsMainWindowFor {
-		return
-	}
-	a.win.SetBounds(at.bounds)
-	if at.maximized {
-		a.win.Maximize()
-	}
-}
-
-// wireMain sets the main window's listeners, whichever window it is: one
-// made as the app starts, or one made again after the small window had
-// closed it.
-func (a *app) wireMain() {
-	win := a.win
-	// The thumbnail's buttons, and their glyphs as the taskbar turns
-	// light or dark.
-	a.readTaskbarDark()
-	// From the menu bar alone, the Dock icon shows while the window
-	// does.
-	a.syncDock()
-	a.listenForDrops()
-	// Whatever Now Playing had lit over its dark backdrop is lit again
-	// as this window has none to say it: the buttons, and the material
-	// its pages take.
-	if buttons := mygo.ThemeSystem; a.npOpen && a.pl.Current() != nil {
-		buttons = mygo.ThemeDark
-		win.SetWindowButtonsTheme(buttons)
-	}
-	a.windowMaterial = a.settings.mainWindowMaterial()
-	win.SetVibrancy(a.windowMaterial)
-	// The window is new: it knows nothing of the thumbnail, the title and
-	// the buttons the one before it put on the taskbar, nor of the
-	// progress it carried.
-	a.thumbsAt = nil
-	a.progressAt = progressShown{}
-	a.syncThumbs()
-	a.unhidden()
-	win.OnShow(func() {
-		a.art.setHidden(false)
-		a.syncDock()
-	})
-	win.OnHide(func() {
-		a.syncDock()
-		a.privateWindowPaused()
-		a.releaseHidden()
-	})
-	// Shown or switched to the morning after, it shows the new day's.
-	win.OnFocus(func() {
-		a.freshenPersonal()
-		a.syncListening(false)
-		a.recheckQueue(false)
-		a.privateWindowFocused(time.Now())
-	})
-	win.OnBlur(func() {
-		a.privateWindowBlur(time.Now())
-		a.releaseAfter(blurDelay, eventWorth)
-	})
-	win.OnMinimize(func() {
-		a.privateWindowPaused()
-		a.releaseHidden()
-	})
-	// Shown again, or put back on the screen: either way it holds the
-	// songs let go while nothing showed them.
-	restored := a.unhidden
-	win.OnRestore(func() {
-		restored()
-		a.privateWindowRestored(time.Now())
-	})
-	// Closing the window hides it: music plays on, and the Dock icon
-	// or the tray's brings it back. A Linux desktop without a tray
-	// has neither, so there closing it quits, as it does wherever the
-	// listener asked for that (settings.CloseQuits).
-	win.OnClose(func(e *mygo.CloseEvent) {
-		if a.quitting {
-			return
-		}
-		e.PreventDefault()
-		a.closePrivateMessages()
-		if !a.settings.CloseQuits && (runtime.GOOS == "darwin" || a.tray != nil) {
-			a.hideMain()
-		} else {
-			mygo.App.Quit()
-		}
-	})
-}
-
-// closeMain closes the main window that the small one stood in for: it has
-// drawn its last frame, and the surfaces it kept are the system's again
-// (the user, 2026-12-08: the window must be kept while the bar flies out of
-// it, but playing in the small one, the app went on holding nearly what the
-// large one held). The lyrics' view, and what only the large window shows
-// with them, go with it.
-func (a *app) closeMain() {
-	if a.win == nil || a.morph.win != nil || a.quitting {
-		// Not as a window flies over it: that one is still drawing
-		// what it was made from.
-		return
-	}
-	win := a.win
-	b := win.Bounds()
-	maximized := win.IsMaximized()
-	mainWindowAt = mainWindowPlace{bounds: b, maximized: maximized, at: time.Now()}
-	// Moved off before it goes: a window closed where it was could be
-	// looked for there by the system before its replacement arrives.
-	win.SetPosition(-32000, -32000)
-	win.Hide()
-	win.Destroy()
-	a.win = nil
-	a.art.setHidden(true)
-	a.trimPageCaches()
-	a.trimAutoCache()
-	a.releaseViews(true)
-	a.mem.pending = false
-	a.freeOSMemory()
-}
-
-// showMain shows the main window, or makes it again if the small window had
-// it closed: made first, so that what it draws is there as it shows rather
-// than flashing a frame of nothing (the user, 2026-12-08).
 func (a *app) showMain() {
 	if automationQuiet() {
 		// The AI's press, which leaves the window where it is.
 		return
-	}
-	if a.win == nil && a.ready() {
-		a.makeMain()
 	}
 	if a.win != nil {
 		if a.win.IsMinimized() {
@@ -670,21 +471,6 @@ func (a *app) showMain() {
 		mygo.App.Focus()
 	}
 }
-
-// unhidden is the window back from hidden, or made again after the small
-// window closed it: it holds the songs let go while nothing showed them.
-func (a *app) unhidden() {
-	// Back, it asks for the covers it let go.
-	a.art.setHidden(false)
-	if !a.pl.Playing() {
-		a.pl.DropPreload()
-	}
-	a.redraw()
-}
-
-// ready reports whether the app has its windows or its controls: tests
-// have neither, and a window made again there would go on its own.
-func (a *app) ready() bool { return mygo.App.IsReady() }
 
 // Run runs the app until it quits.
 func Run() error {
@@ -706,11 +492,6 @@ func Run() error {
 		cacheUsed:  -1,
 		otherUsed:  -1,
 	}
-	// Taken once, here: the view bids back every setting there is
-	// (ui_settings.go), and a window made again, to replace one the
-	// small window had closed, needs it without going back through the
-	// app's whole initialization.
-	a.mainView = a.view
 	// One Cloudy at a time: launched again, it shows the window of the one
 	// running, from the tray too, and goes. An update starts the new
 	// version after the old one let go of the lock.
@@ -794,11 +575,6 @@ func Run() error {
 			a.noteQueueSource()
 			a.followResume()
 			a.autoFollow()
-			if !a.pl.Playing() {
-				// Paused, the next song loaded ahead is held for nothing
-				// until playing goes on.
-				a.pl.DropPreload()
-			}
 			a.syncCaptions()
 			a.syncThumbs()
 			a.syncPresence()
@@ -812,7 +588,25 @@ func Run() error {
 		a.windowMaterial = a.settings.mainWindowMaterial()
 		startHidden := a.startsHidden()
 		a.art.setHidden(startHidden)
-		a.openMain(startHidden)
+		a.win = mygo.NewWindow(mygo.WindowOptions{
+			Title:         mygo.App.Name(),
+			Width:         1180,
+			Height:        780,
+			MinWidth:      880,
+			MinHeight:     580,
+			StateKey:      "main",
+			TitleBarStyle: mygo.TitleBarHidden,
+			// As tall as the edge over a page (Linux, Windows).
+			TitleBarHeight: buttonsHeight,
+			// Inset from the corner, within the sidebar, as macOS 26's
+			// apps with a sidebar place them.
+			TrafficLightPosition: &mygo.Point{X: 20, Y: 20},
+			Vibrancy:             a.windowMaterial,
+			BackgroundColor:      "light-dark(#ffffff, #141416)",
+			Content:              ui.View(a.view),
+			// Started at login, as the listener asked: to the tray.
+			Hidden: startHidden,
+		})
 		a.setMenu()
 		if isolatedProfile {
 			// Signed out, whoever is signed in to the listener's Cloudy.
@@ -829,6 +623,37 @@ func Run() error {
 		if runtime.GOOS == "darwin" {
 			a.notch = newNotch(a)
 		}
+		// From the menu bar alone, the Dock icon shows while the window
+		// does.
+		a.syncDock()
+		a.win.OnShow(func() {
+			a.art.setHidden(false)
+			a.syncDock()
+		})
+		a.win.OnHide(func() {
+			a.syncDock()
+			a.privateWindowPaused()
+			a.releaseHidden(true)
+		})
+		// Shown or switched to the morning after, it shows the new day's.
+		a.win.OnFocus(func() {
+			a.freshenPersonal()
+			a.syncListening(false)
+			a.recheckQueue(false)
+			a.privateWindowFocused(time.Now())
+		})
+		a.win.OnBlur(func() {
+			a.privateWindowBlur(time.Now())
+			a.releaseAfter(blurDelay, eventWorth)
+		})
+		a.win.OnMinimize(func() {
+			a.privateWindowPaused()
+			a.releaseHidden(false)
+		})
+		a.win.OnRestore(func() {
+			a.privateWindowRestored(time.Now())
+		})
+		a.listenForDrops()
 		a.watchQuiet()
 		a.loadLibraryLater()
 		a.scanDownloadsSoon()
@@ -852,6 +677,22 @@ func Run() error {
 		if shotHook != nil {
 			shotHook(a)
 		}
+		// Closing the window hides it: music plays on, and the Dock icon
+		// or the tray's brings it back. A Linux desktop without a tray
+		// has neither, so there closing it quits, as it does wherever the
+		// listener asked for that (settings.CloseQuits).
+		a.win.OnClose(func(e *mygo.CloseEvent) {
+			if a.quitting {
+				return
+			}
+			e.PreventDefault()
+			a.closePrivateMessages()
+			if !a.settings.CloseQuits && (runtime.GOOS == "darwin" || a.tray != nil) {
+				a.hideMain()
+			} else {
+				mygo.App.Quit()
+			}
+		})
 	})
 	a.followProgress()
 	keep := func() {

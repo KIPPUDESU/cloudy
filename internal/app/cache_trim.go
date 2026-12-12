@@ -20,9 +20,6 @@ const (
 	maxCachedSearches  = 16
 	maxNavHistory      = 64
 	maxAutoTagCache    = 256
-	// A picture's preview is a megabyte, as it is and blurred: a hundred
-	// pictures browsed are a hundred, kept for as long as the app runs.
-	maxPageThumbs = 24
 )
 
 // pageKey is the page a cached entry is shown on, for pageSeen.
@@ -104,7 +101,6 @@ func (a *app) trimPageCaches() {
 	trimMap(a.searches, maxCachedSearches, func(r route) time.Time { return a.pageSeen[r] }, func(r route, d *searchData) bool {
 		return r == a.route || r == a.searched || d != nil && d.page.loading
 	})
-	a.trimPageThumbs()
 	// And what was seen of the pages let go.
 	for r := range a.pageSeen {
 		var kept bool
@@ -151,29 +147,4 @@ func (a *app) trimAutoCache() {
 			delete(a.auto.cache, id)
 		}
 	}
-}
-
-// trimPageThumbs bounds the pictures' previews kept to maxPageThumbs: the
-// gallery may be browsed for a long while, a page of pictures after another,
-// and each of those a megabyte, as it is and blurred. Asked for again, a
-// preview is young again, its age counted then.
-func (a *app) trimPageThumbs() {
-	g := &a.pageGallery
-	if len(g.thumbs) <= maxPageThumbs {
-		return
-	}
-	trimMap(g.thumbs, maxPageThumbs, func(path string) time.Time { return g.thumbSeen[path] }, func(string, *pageThumb) bool { return false })
-	for path := range g.thumbSeen {
-		if g.thumbs[path] == nil {
-			delete(g.thumbSeen, path)
-		}
-	}
-}
-
-// dropPageThumbs lets go of the pictures' previews, reading them again for
-// whichever shows: they are a page's own, of no use to the player.
-func (a *app) dropPageThumbs() {
-	g := &a.pageGallery
-	clear(g.thumbs)
-	clear(g.thumbSeen)
 }

@@ -27,11 +27,8 @@ import (
 // HelperFlag is the argument that starts Cloudy as the helper.
 const HelperFlag = "--automix-helper"
 
-// idleExit is how long the helper waits for work before it quits. It holds
-// the runtime and the models' memory (hundreds of megabytes) between one
-// song and the next, for nothing: started again, it takes a few seconds, and
-// only for what a song needs to be mixed ahead (the user, 2026-12-08).
-const idleExit = 12 * time.Second
+// idleExit is how long the helper waits for work before it quits.
+const idleExit = 60 * time.Second
 
 type request struct {
 	Op   string `json:"op"`             // "beats" or "stems"

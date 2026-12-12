@@ -287,7 +287,8 @@ func (a *app) keepCaptionModel() {
 	cs := &a.captions
 	a.pauseCaptions()
 	if cs.idle != nil {
-		cs.idle.Reset(keepCaptionModelFor)
+		// Counting already: waiting on, as the player changes, is not
+		// asking for it.
 		return
 	}
 	cs.idle = time.AfterFunc(keepCaptionModelFor, func() {

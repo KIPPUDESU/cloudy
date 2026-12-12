@@ -1194,9 +1194,6 @@ type floatMorph struct {
 // barOnScreen returns where the bar of the main window and its cover are, on
 // the screen.
 func (a *app) barOnScreen() (bar, cover ui.Rect) {
-	if a.win == nil {
-		return ui.Rect{}, ui.Rect{}
-	}
 	cb := a.win.ContentBounds()
 	at := func(r ui.Rect) ui.Rect {
 		return ui.Rect{X: float32(cb.X) + r.X, Y: float32(cb.Y) + r.Y, W: r.W, H: r.H}
@@ -1375,26 +1372,11 @@ func (a *app) morphView(c *ui.Context) {
 		win.Hide()
 		win.Destroy()
 		if toMini {
-			// Hide goes through OnHide, which lets go of what the large
-			// window drew and gives the pages back: playing in the small
-			// window, the app is charged for what it uses (the user,
-			// 2026-12-08: it went on taking nearly what the large one
-			// took).
 			a.hideMain()
-			// Its frame is the last it draws, and the capsule is over
-			// the small window now: closed here, the surfaces it was
-			// charged for go back to the system, and made again when
-			// the listener comes back to it.
-			go func() {
-				time.Sleep(hiddenDelay + 400*time.Millisecond)
-				a.post(a.closeMain)
-			}()
-			return
+		} else {
+			a.dropFloat(&a.miniWin)
 		}
-		a.dropFloat(&a.miniWin)
-		if a.win != nil {
-			a.win.SetOpacity(1)
-		}
+		a.win.SetOpacity(1)
 	})
 }
 
@@ -1453,10 +1435,6 @@ func (a *app) showMini() {
 	s := &a.settings
 	x, y := a.miniSpot(s.MiniX, s.MiniY)
 	if !a.startMorph(x, y, true) {
-		// The lyrics' view, and what only the large window shows with them,
-		// are held for nothing while the bar plays in the small one. Not
-		// as it goes over: the window it flies out of is still showing.
-		a.releaseViews(true)
 		a.placeMini()
 		a.hideMain()
 	}
@@ -1468,37 +1446,24 @@ func (a *app) closeMini() {
 		return
 	}
 	a.closeMiniMore()
-	// Closed while the small one played, the large one is made again
-	// before the bar comes back: there for it to land in, rather than
-	// made as it has landed and flashing a frame of nothing (the user,
-	// 2026-12-08).
-	if a.win == nil && a.ready() {
-		a.makeMain()
-		a.win.SetOpacity(0)
-	}
 	var x, y int
 	if a.miniWin != nil {
 		b := a.miniWin.Bounds()
 		x, y = b.X, b.Y
 	}
 	if a.miniWin != nil && a.startMorph(x, y, false) {
-		if a.win != nil {
-			a.win.SetOpacity(0)
-		}
+		a.win.SetOpacity(0)
 	} else if a.miniWin != nil {
 		a.dropFloat(&a.miniWin)
 	}
-	if a.win != nil {
-		if automationQuiet() {
-			// The main window takes the Mini window's place again, behind
-			// what the listener works in: the AI's close takes no
-			// keyboard.
-			if a.win.IsMinimized() {
-				a.win.Restore()
-			}
-			a.win.ShowInactive()
-			return
+	if automationQuiet() && a.win != nil {
+		// The main window takes the Mini window's place again, behind
+		// what the listener works in: the AI's close takes no keyboard.
+		if a.win.IsMinimized() {
+			a.win.Restore()
 		}
-		a.showMain()
+		a.win.ShowInactive()
+		return
 	}
+	a.showMain()
 }
