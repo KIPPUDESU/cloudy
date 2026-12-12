@@ -635,9 +635,6 @@ func Run() error {
 		if runtime.GOOS == "darwin" {
 			a.notch = newNotch(a)
 		}
-		// From the menu bar alone, the Dock icon shows while the window
-		// does.
-		a.syncDock()
 		a.win.OnShow(func() {
 			a.art.setHidden(false)
 			a.syncDock()
@@ -670,6 +667,7 @@ func Run() error {
 		a.loadLibraryLater()
 		a.scanDownloadsSoon()
 		a.applyTray()
+		a.syncDock()
 		a.applyDeskLyrics()
 		mygo.Screen.OnDisplaysChanged(func() { a.post(a.refitFloats) })
 		// The thumbnail's buttons, and their glyphs as the taskbar turns

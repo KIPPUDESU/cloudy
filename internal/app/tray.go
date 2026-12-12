@@ -25,27 +25,21 @@ func showsTray(s settings) bool {
 	return runtime.GOOS != "darwin" || s.AppIcon != "dock"
 }
 
-// activationPolicy is macOS's for the settings: no Dock icon for the menu
-// bar alone, unless a window is open, so the listener can switch to it
-// with Command-Tab and the app's menu shows.
-func activationPolicy(s settings, windowOpen bool) mygo.ActivationPolicy {
-	if s.AppIcon == "menubar" && !windowOpen {
+// activationPolicy is macOS's for the settings: with the icon in the menu
+// bar alone ("menubar", 在程序坞中显示 off), no Dock icon, nor Command-Tab
+// nor the app's menu, even with a window open; unless the menu bar icon
+// could not be made (trayReady), as the Dock is then the only way back in.
+func activationPolicy(s settings, trayReady bool) mygo.ActivationPolicy {
+	if trayReady && s.AppIcon == "menubar" {
 		return mygo.ActivationPolicyAccessory
 	}
 	return mygo.ActivationPolicyRegular
 }
 
-// windowOpen tells whether the main window is
-// open: shown or minimized, as the notch player doesn't count.
-func (a *app) windowOpen() bool {
-	return a.win != nil && (a.win.IsVisible() || a.win.IsMinimized())
-}
-
-// syncDock shows or hides the Dock icon, as the settings and the open
-// windows say.
+// syncDock shows or hides the Dock icon, as the settings say.
 func (a *app) syncDock() {
 	if runtime.GOOS == "darwin" {
-		mygo.App.SetActivationPolicy(activationPolicy(a.settings, a.windowOpen()))
+		mygo.App.SetActivationPolicy(activationPolicy(a.settings, a.tray != nil))
 	}
 }
 

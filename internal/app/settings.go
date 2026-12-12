@@ -350,8 +350,9 @@ type settings struct {
 	// when it is on again.
 	Latent      *latentTune `json:"latent,omitempty"`
 	LatentTuned bool        `json:"latentTuned,omitempty"`
-	// AppIcon is where the app's icon shows on macOS (appIcons); elsewhere
-	// it is always in the notification area.
+	// AppIcon is where the app's icon shows on macOS: "dock-and-menubar",
+	// "menubar" alone (在程序坞中显示 off), or "dock" alone; elsewhere it is
+	// always in the notification area.
 	AppIcon string `json:"appIcon"`
 	// IconLook is the app's icon as it runs (iconLooks): "" the gradient,
 	// "solid", or "custom", the listener's own picture.
