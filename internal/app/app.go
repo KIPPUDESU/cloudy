@@ -540,6 +540,12 @@ func Run() error {
 			if err := player.LoadNativeAudio(dir); err != nil {
 				log.Printf("player: using Go PCM decoder: %v", err)
 			}
+			if err := loadNativeStorage(dir); err != nil {
+				log.Printf("storage: using Go atomic writes: %v", err)
+			}
+			if err := netease.LoadNativeEAPI(dir); err != nil {
+				log.Printf("netease: using Go EAPI encryption: %v", err)
+			}
 		}
 	}
 	mygo.App.SetLanguages(appLanguage)

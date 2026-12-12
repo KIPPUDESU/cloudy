@@ -17,6 +17,9 @@ func writeFileAtomic(path string, b []byte, perm os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+	if writeAtomicNative(path, b, uint32(perm.Perm())) {
+		return nil
+	}
 	part := path + ".part"
 	if err := os.WriteFile(part, b, perm); err != nil {
 		os.Remove(part)
