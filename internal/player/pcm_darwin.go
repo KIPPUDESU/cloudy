@@ -7,6 +7,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"netease-music-mygo/internal/native"
+	"netease-music-mygo/internal/resample"
 )
 
 // Each stream reuses the seven ABI arguments just as it reuses its raw sample buffer.
@@ -32,6 +33,7 @@ func LoadNativeAudio(resources string) error {
 	kweight, _ := purego.Dlsym(handle, "cloudy_audio_kweight_v1")
 	stretchMatch, _ := purego.Dlsym(handle, "cloudy_audio_stretch_match_v1")
 	edge, _ := purego.Dlsym(handle, "cloudy_audio_edge_4096_v1")
+	resample.Register(handle)
 	nativeEdge.Store(edge)
 	nativeStretchMatch.Store(stretchMatch)
 	nativeKWeight.Store(kweight)

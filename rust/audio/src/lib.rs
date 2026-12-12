@@ -3,6 +3,7 @@ mod chroma;
 mod edge;
 mod fft;
 mod kweight;
+mod resample;
 mod spectrum;
 mod stretch;
 

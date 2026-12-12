@@ -185,7 +185,7 @@ func resampleTo(x []float32, from, to, n int) []float32 {
 	r := NewResampler(from, 1, to)
 	// Silence after, for the filter to reach the last of x.
 	out := r.Push(make([]float32, 0, n+64), x)
-	out = r.Push(out, make([]float32, r.half+2))
+	out = r.Push(out, make([]float32, r.Half()+2))
 	if len(out) < n {
 		out = append(out, make([]float32, n-len(out))...)
 	}
