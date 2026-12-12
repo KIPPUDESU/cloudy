@@ -116,4 +116,11 @@ func TestFromText(t *testing.T) {
 	if Quiets(plain, 3*time.Minute, time.Second) != nil {
 		t.Error("plain lyrics have quiets")
 	}
+	bilingual := FromText("[00:30.54]故事的小黄花\n[00:30.54]The little yellow flower\n[00:34.16]从出生那年就飘着\n")
+	if len(bilingual) != 2 || bilingual[0].Text != "故事的小黄花" || bilingual[0].Translation != "The little yellow flower" {
+		t.Fatalf("bilingual: %+v", bilingual)
+	}
+	if bilingual[0].End != 34160*time.Millisecond {
+		t.Errorf("bilingual[0].End = %v, want 34.16s", bilingual[0].End)
+	}
 }

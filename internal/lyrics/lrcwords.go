@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Word-timed lyrics in a file of the listener's: enhanced LRC, as karaoke
@@ -29,10 +30,12 @@ func hasYRC(text string) bool {
 	return false
 }
 
-// parseWordLRC reads enhanced LRC: lines whose words carry times of their
-// own are word-timed; the others share their time evenly, as LRC's do.
+// parseWordLRC reads the LRC of a file, enhanced or not: lines whose words
+// carry times of their own are word-timed; the others share their time
+// evenly, as LRC's do. A bilingual file's translation, at the same time as
+// its line, goes with it (foldSameTime).
 func parseWordLRC(text string) []Line {
-	var out []Line
+	var out []tagged
 	for _, raw := range strings.Split(text, "\n") {
 		times := lrcTime.FindAllStringSubmatchIndex(raw, -1)
 		if len(times) == 0 {
@@ -45,7 +48,7 @@ func parseWordLRC(text string) []Line {
 			marks := lrcWordTime.FindAllStringSubmatchIndex(body, -1)
 			if len(marks) == 0 {
 				l.Text = strings.TrimSpace(body)
-				out = append(out, l)
+				out = append(out, tagged{at, l})
 				continue
 			}
 			// Text before the first time is sung from the line's start.
@@ -86,16 +89,12 @@ func parseWordLRC(text string) []Line {
 				l.Timed = true
 				l.At = min(l.At, l.Words[0].Start)
 			}
-			out = append(out, l)
+			out = append(out, tagged{at, l})
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
-	var lines []Line
-	for _, l := range out {
-		if l.Text != "" {
-			lines = append(lines, l)
-		}
-	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at < out[j].at })
+	lines := foldSameTime(out)
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].At < lines[j].At })
 	for i := range lines {
 		end := lines[i].At + 6*time.Second
 		if i+1 < len(lines) {
@@ -114,6 +113,88 @@ func parseWordLRC(text string) []Line {
 		l.End = l.Words[len(l.Words)-1].End
 	}
 	return lines
+}
+
+// tagged is a line with the time in brackets before it, which the line's
+// first word may be sung ahead of.
+type tagged struct {
+	at time.Duration
+	Line
+}
+
+// foldSameTime drops the empty lines, and folds the lines of a bilingual
+// file that share a time into one, as LDDC and the like write them:
+//
+//	[01:44.32]出会った
+//	[01:44.32]从相遇那一刻起
+//
+// The one with word times, else the first, is the line; where there are
+// three, a Latin one under a line of another script is how it reads; the
+// next is its translation. Only where most times have more than one line:
+// a duet's two voices at once, in a file of one language, stay two lines.
+// in is in the order of the times.
+func foldSameTime(in []tagged) []Line {
+	var groups [][]Line
+	shared := 0
+	for i, t := range in {
+		if t.Text == "" {
+			continue
+		}
+		if n := len(groups); n > 0 && i > 0 && in[i-1].at == t.at && in[i-1].Text != "" {
+			groups[n-1] = append(groups[n-1], t.Line)
+			if len(groups[n-1]) == 2 {
+				shared++
+			}
+			continue
+		}
+		groups = append(groups, []Line{t.Line})
+	}
+	fold := shared*2 >= len(groups)
+	var out []Line
+	for _, g := range groups {
+		if !fold || len(g) == 1 {
+			out = append(out, g...)
+			continue
+		}
+		first := 0
+		for k, l := range g {
+			if l.Timed {
+				first = k
+				break
+			}
+		}
+		line := g[first]
+		reads := len(g) > 2 && !latinOnly(line.Text)
+		var more []Line
+		for k, l := range g {
+			switch {
+			case k == first:
+			case reads && line.Roman == "" && latinOnly(l.Text):
+				line.Roman = l.Text
+			case line.Translation == "":
+				line.Translation = l.Text
+			default:
+				more = append(more, l)
+			}
+		}
+		out = append(append(out, line), more...)
+	}
+	return out
+}
+
+// latinOnly reports whether the letters of s, of which there is one at
+// least, are all Latin.
+func latinOnly(s string) bool {
+	letters := false
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			if !unicode.Is(unicode.Latin, r) {
+				return false
+			}
+			letters = true
+		}
+	}
+	return letters
 }
 
 // clockAt returns the time of match m of lrcTime or lrcWordTime in s.

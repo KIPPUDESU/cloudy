@@ -322,10 +322,10 @@ func FromText(text string) []Line {
 	switch {
 	case hasYRC(text):
 		return parseYRC(text)
-	case lrcTime.MatchString(text) && lrcWordTime.MatchString(text):
-		return parseWordLRC(text)
 	case lrcTime.MatchString(text):
-		return Build(text, "", "")
+		// Word times or not, through parseWordLRC: a file may write its
+		// translation under each line, at the same time.
+		return parseWordLRC(text)
 	}
 	var lines []Line
 	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r", "\n"), "\n") {
