@@ -61,6 +61,10 @@ type palette struct {
 	accent    ui.Color
 	onAccent  ui.Color
 	cardShade ui.Color
+	// pane is a pane with no glass, a drawer's or a menu's: the content's
+	// grey, lifted in the dark and dipped in the light, in the color the
+	// listener chose (themeAccent).
+	pane ui.Color
 }
 
 func paletteFor(t *ui.Theme) palette {
@@ -78,6 +82,7 @@ func paletteFor(t *ui.Theme) palette {
 			accent:    ui.Oklch(0.66, 0.2, 22),
 			onAccent:  ui.Hex("#ffffff"),
 			cardShade: ui.RGBA(0, 0, 0, 0.45),
+			pane:      ui.Hex("#232327"),
 		}
 	}
 	return palette{
@@ -92,6 +97,7 @@ func paletteFor(t *ui.Theme) palette {
 		accent:    ui.Oklch(0.6, 0.21, 24),
 		onAccent:  ui.Hex("#ffffff"),
 		cardShade: ui.RGBA(0, 0, 0, 0.16),
+		pane:      ui.Hex("#f6f6f8"),
 	}
 }
 

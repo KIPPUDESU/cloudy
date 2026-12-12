@@ -27,14 +27,18 @@ func (a *app) view(c *ui.Context) {
 	t := *c.Theme()
 	a.pal = paletteFor(&t)
 	if accent := a.chosenAccent(); accent != "" {
-		// The color the listener chose: the buttons take it, and the window
-		// and the sidebar a breath of it.
+		// The color the listener chose: the buttons take it, and the window,
+		// the sidebar and the panes with no glass a breath of it.
 		a.pal = themeAccent(a.pal, accent)
 	}
 	a.motion = a.motionLevel(c)
 	a.followCover()
 	if accent, ok := a.coverAccent(); ok && a.settings.AccentCover {
+		// Following the cover, the buttons take its color, and the ink on
+		// them is chosen for it; the window and the panes keep the color
+		// chosen, not to change with every song (54fd5fa).
 		a.pal.accent = accent
+		a.pal.onAccent = inkOnAccent(accent)
 	}
 	p := a.pal
 	t.Accent, t.AccentText = p.accent, p.onAccent
