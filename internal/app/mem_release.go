@@ -147,6 +147,7 @@ func (a *app) releaseViews() {
 		a.reveal, r.old = nil, nil
 	}
 	clear(a.pageGallery.thumbs)
+	clear(a.pageGallery.thumbSeen)
 }
 
 // hiddenArtLimit is how many bytes of covers the cache keeps while the
