@@ -543,6 +543,9 @@ func Run() error {
 			if err := loadNativeStorage(dir); err != nil {
 				log.Printf("storage: using Go atomic writes: %v", err)
 			}
+			if err := loadNativeJobs(dir); err != nil {
+				log.Printf("jobs: using Go queue transitions: %v", err)
+			}
 			if err := netease.LoadNativeEAPI(dir); err != nil {
 				log.Printf("netease: using Go EAPI encryption: %v", err)
 			}

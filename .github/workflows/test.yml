@@ -104,7 +104,7 @@ jobs:
           go-version-file: go.mod
       - name: Check and test the Rust modules
         run: |
-          for module in lyrics queue audio library storage netease; do
+          for module in lyrics queue audio library storage netease jobs; do
             cargo fmt --manifest-path "rust/$module/Cargo.toml" -- --check
             cargo test --locked --manifest-path "rust/$module/Cargo.toml"
           done
@@ -115,6 +115,7 @@ jobs:
           CLOUDY_TEST_LYRICS_RESOURCES="$PWD/resources" go test -count=1 ./internal/app -run '^TestLyricDownloadAlignedSource$'
           CLOUDY_TEST_QUEUE_RESOURCES="$PWD/resources" CLOUDY_TEST_AUDIO_RESOURCES="$PWD/resources" go test -count=1 ./internal/player
           CLOUDY_TEST_NETEASE_RESOURCES="$PWD/resources" go test -count=1 ./internal/netease -run '^TestNativeEAPIEncryptMatchesGo$'
+          CLOUDY_TEST_JOBS_RESOURCES="$PWD/resources" go test -count=1 ./internal/app -run '^TestRustJobQueueTransitions$'
           CLOUDY_TEST_QUEUE_RESOURCES="$PWD/resources" go test -count=1 ./internal/app -run '^TestQueuePlaylistKeepsSessionPosition$'
           CLOUDY_TEST_LIBRARY_RESOURCES="$PWD/resources" go test -count=1 ./internal/local
           CLOUDY_TEST_LIBRARY_RESOURCES="$PWD/resources" go test -count=1 ./internal/player -run 'Test.*LibraryLyric'

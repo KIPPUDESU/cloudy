@@ -78,6 +78,17 @@ func (q *jobQueue[T, K]) pending(key string) bool {
 // that failed is tried again, not listed twice.
 func (q *jobQueue[T, K]) add(it T) bool {
 	key := q.key(it)
+	if plan, ok := nativeJobQueueApply(nativeJobAdd, q.runningKey(), q.waitingKeys(), q.failedKeys(), nil, key); ok {
+		if plan.status == 0 {
+			return false
+		}
+		waiting, found := q.itemsForKeys(plan.waiting, &it)
+		failed, failedFound := q.failedForKeys(plan.failed, &failedJob[T]{item: it})
+		if found && failedFound {
+			q.waiting, q.failed = waiting, failed
+			return true
+		}
+	}
 	if q.pending(key) {
 		return false
 	}
@@ -91,6 +102,25 @@ func (q *jobQueue[T, K]) next() (T, bool) {
 	if q.running != nil || len(q.waiting) == 0 {
 		var zero T
 		return zero, false
+	}
+	if plan, ok := nativeJobQueueApply(nativeJobNext, q.runningKey(), q.waitingKeys(), q.failedKeys(), nil, ""); ok {
+		if plan.status == 0 {
+			var zero T
+			return zero, false
+		}
+		var it T
+		found := false
+		for _, candidate := range q.waiting {
+			if q.key(candidate) == plan.running {
+				it, found = candidate, true
+				break
+			}
+		}
+		waiting, waitingFound := q.itemsForKeys(plan.waiting, nil)
+		if found && waitingFound {
+			q.waiting = waiting
+			return it, true
+		}
 	}
 	it := q.waiting[0]
 	q.waiting = q.waiting[1:]
@@ -153,6 +183,12 @@ func (q *jobQueue[T, K]) stop() bool {
 // its song.
 func (q *jobQueue[T, K]) fail(it T, reason string) {
 	key := q.key(it)
+	if plan, ok := nativeJobQueueApply(nativeJobFail, q.runningKey(), q.waitingKeys(), q.failedKeys(), nil, key); ok && plan.status != 0 {
+		if failed, found := q.failedForKeys(plan.failed, &failedJob[T]{item: it, reason: reason}); found {
+			q.failed = failed
+			return
+		}
+	}
 	for i, f := range q.failed {
 		if q.key(f.item) == key {
 			q.failed[i] = failedJob[T]{it, reason}
@@ -177,6 +213,14 @@ func (q *jobQueue[T, K]) dropFailed(keys ...string) {
 // retry queues again the failed songs of keys, or all of them for none,
 // and says how many were queued.
 func (q *jobQueue[T, K]) retry(keys ...string) int {
+	if plan, ok := nativeJobQueueApply(nativeJobRetry, q.runningKey(), q.waitingKeys(), q.failedKeys(), keys, ""); ok {
+		waiting, waitingFound := q.itemsForKeys(plan.waiting, nil)
+		failed, failedFound := q.failedForKeys(plan.failed, nil)
+		if waitingFound && failedFound {
+			q.waiting, q.failed = waiting, failed
+			return plan.count
+		}
+	}
 	want := keySet(keys)
 	var kept []failedJob[T]
 	n := 0
@@ -217,6 +261,31 @@ const (
 // remove takes the song of key out of those waiting or failed. A running
 // one is left for the caller to stop, as it says.
 func (q *jobQueue[T, K]) remove(key string) (T, int) {
+	if plan, ok := nativeJobQueueApply(nativeJobRemove, q.runningKey(), q.waitingKeys(), q.failedKeys(), nil, key); ok {
+		switch plan.status {
+		case wasRunning:
+			if q.running != nil && q.key(*q.running) == key {
+				return *q.running, wasRunning
+			}
+		case wasWaiting:
+			if it, found := q.itemForKey(key); found {
+				if waiting, waitingFound := q.itemsForKeys(plan.waiting, nil); waitingFound {
+					q.waiting = waiting
+					return it, wasWaiting
+				}
+			}
+		case wasFailed:
+			if it, found := q.itemForKey(key); found {
+				if failed, failedFound := q.failedForKeys(plan.failed, nil); failedFound {
+					q.failed = failed
+					return it, wasFailed
+				}
+			}
+		case notQueued:
+			var zero T
+			return zero, notQueued
+		}
+	}
 	if q.running != nil && q.key(*q.running) == key {
 		return *q.running, wasRunning
 	}
@@ -244,6 +313,18 @@ func (q *jobQueue[T, K]) clear() bool {
 // and says how many, and whether the running one was chosen too: the
 // caller stops it.
 func (q *jobQueue[T, K]) drop(chosen map[string]bool) (n int, running bool) {
+	selected := make([]string, 0, len(chosen))
+	for key := range chosen {
+		selected = append(selected, key)
+	}
+	if plan, ok := nativeJobQueueApply(nativeJobDrop, q.runningKey(), q.waitingKeys(), q.failedKeys(), selected, ""); ok {
+		waiting, waitingFound := q.itemsForKeys(plan.waiting, nil)
+		failed, failedFound := q.failedForKeys(plan.failed, nil)
+		if waitingFound && failedFound {
+			q.waiting, q.failed = waiting, failed
+			return plan.count, plan.status != 0
+		}
+	}
 	waiting := q.waiting[:0]
 	for _, it := range q.waiting {
 		if chosen[q.key(it)] {
@@ -290,6 +371,85 @@ func (q *jobQueue[T, K]) reset() {
 	q.stop()
 	q.waiting, q.failed = nil, nil
 	q.restored = false
+}
+
+func (q *jobQueue[T, K]) runningKey() string {
+	if q.running == nil {
+		return ""
+	}
+	return q.key(*q.running)
+}
+
+func (q *jobQueue[T, K]) waitingKeys() []string {
+	keys := make([]string, len(q.waiting))
+	for i, it := range q.waiting {
+		keys[i] = q.key(it)
+	}
+	return keys
+}
+
+func (q *jobQueue[T, K]) failedKeys() []string {
+	keys := make([]string, len(q.failed))
+	for i, f := range q.failed {
+		keys[i] = q.key(f.item)
+	}
+	return keys
+}
+
+func (q *jobQueue[T, K]) itemForKey(key string) (T, bool) {
+	if q.running != nil && q.key(*q.running) == key {
+		return *q.running, true
+	}
+	for _, it := range q.waiting {
+		if q.key(it) == key {
+			return it, true
+		}
+	}
+	for _, f := range q.failed {
+		if q.key(f.item) == key {
+			return f.item, true
+		}
+	}
+	var zero T
+	return zero, false
+}
+
+func (q *jobQueue[T, K]) itemsForKeys(keys []string, extra *T) ([]T, bool) {
+	items := make([]T, 0, len(keys))
+	for _, key := range keys {
+		if extra != nil && q.key(*extra) == key {
+			items = append(items, *extra)
+			continue
+		}
+		it, found := q.itemForKey(key)
+		if !found {
+			return nil, false
+		}
+		items = append(items, it)
+	}
+	return items, true
+}
+
+func (q *jobQueue[T, K]) failedForKeys(keys []string, extra *failedJob[T]) ([]failedJob[T], bool) {
+	failed := make([]failedJob[T], 0, len(keys))
+	for _, key := range keys {
+		if extra != nil && q.key(extra.item) == key {
+			failed = append(failed, *extra)
+			continue
+		}
+		found := false
+		for _, f := range q.failed {
+			if q.key(f.item) == key {
+				failed = append(failed, f)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, false
+		}
+	}
+	return failed, true
 }
 
 func keySet(keys []string) map[string]bool {

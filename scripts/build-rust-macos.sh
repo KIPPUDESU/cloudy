@@ -17,7 +17,7 @@ for arch in "$@"; do
   rustup target add "$target"
   dir="resources/darwin-$arch"
   mkdir -p "$dir"
-  for module in lyrics queue audio library netease storage; do
+  for module in lyrics queue audio library netease storage jobs; do
     cargo build --locked --manifest-path "rust/$module/Cargo.toml" --target-dir build/rust \
       --release --target "$target"
     lib="libcloudy_${module}.dylib"
