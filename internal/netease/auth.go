@@ -147,6 +147,7 @@ func ClearSession() {
 		{Name: "MUSIC_U", Path: "/", MaxAge: -1},
 		{Name: "__csrf", Path: "/", MaxAge: -1},
 	})
+	clearCloudUser()
 	deleteSession()
 }
 

@@ -48,6 +48,14 @@ var cloudUser struct {
 	id      int64
 }
 
+// clearCloudUser forgets the account lookup tied to the current session.
+func clearCloudUser() {
+	cloudUser.Lock()
+	cloudUser.session = ""
+	cloudUser.id = 0
+	cloudUser.Unlock()
+}
+
 // cloudUserID returns the signed-in listener's ID, or 0 when no one is.
 func cloudUserID() int64 {
 	session := ""

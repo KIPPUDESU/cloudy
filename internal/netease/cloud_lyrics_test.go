@@ -48,8 +48,13 @@ func TestCloudUserAskedOnce(t *testing.T) {
 		t.Fatal("asked with no session")
 	}
 	httpClient.Jar.SetCookies(siteURL, parseCookie("MUSIC_U=abc"))
-	defer ClearSession()
 	if cloudUserID() != 42 || cloudUserID() != 42 || asked != 1 {
 		t.Fatalf("asked %d times", asked)
 	}
+	ClearSession()
+	httpClient.Jar.SetCookies(siteURL, parseCookie("MUSIC_U=abc"))
+	if cloudUserID() != 42 || asked != 2 {
+		t.Fatalf("asked %d times after signing in again", asked)
+	}
+	ClearSession()
 }
